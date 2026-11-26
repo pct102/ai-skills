@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// sprint.mjs status [--since <hours>]   read-only JSON: current sprint, what moved, next action per open issue
+// sprint.mjs board [--apply]            match the project board's Status to issue state (dry run without --apply)
+// Run inside the project's git checkout. SPRINT_PROJECT=<owner>/<number> enables `board`.
+import { execFileSync } from 'node:child_process'
+
+const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+const json = (...a) => JSON.parse(gh(...a))
+const [cmd = 'status', ...args] = process.argv.slice(2)
+const repo = json('repo', 'view', '--json', 'nameWithOwner').nameWithOwner
+const semver = (t) => (t.match(/^v(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number)
+const bySemver = (a, b) => { const x = semver(a.title), y = semver(b.title); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] }
+
+// Latest QA verdict in the comments. The first verdict word near the top wins: later text often quotes an older verdict.
+export const verdict = (comments) => {
+  for (const c of [...comments].reverse()) {
+    const head = c.body.split('\n').filter((l) => l.trim()).slice(0, 4).join('\n')
+    if (!/qa|verify|PASS|FAIL|ĐẠT/i.test(head)) continue
+    const hit = head.match(/CHƯA ĐẠT|KHÔNG ĐẠT|\bFAIL\b|\bPASS\b|ĐẠT/)
+    if (hit) return /PASS|^ĐẠT/.test(hit[0]) ? 'PASS' : 'FAIL'
+  }
+  return null
+}
+
+const nextAction = (labels, v) => {
+  const has = (l) => labels.includes(l)
+  if (has('needs-human') || has('needs-info')) return 'owner-decision'
+  if (has('needs-fix') || v === 'FAIL') return 'fix'
+  if (has('verified') || (v === 'PASS' && !has('local-verified'))) return 'close'
+  if (has('local-verified')) return 'merge-to-dev'
+  if (has('ready-for-test') || has('in-verify')) return 'qa-verify'
+  if (has('in-progress')) return 'in-progress'
+  if (has('spec-ready')) return 'implement'
+  if (has('needs-spec') || has('feature')) return 'spec'
+  if (has('auto-fix')) return 'fix'
+  return 'owner-decision'
+}
+
+if (cmd === 'status') {
+  const i = args.indexOf('--since')
+  const hours = i >= 0 ? Number(args[i + 1]) : 24
+  const since = new Date(Date.now() - hours * 3600e3).toISOString()
+  const milestones = json('api', `repos/${repo}/milestones?state=open&per_page=100`).filter((m) => semver(m.title).length).sort(bySemver)
+  const m = milestones[0]
+  const issues = m ? json('issue', 'list', '--milestone', m.title, '--state', 'all', '-L', '500', '--json', 'number,title,state,labels,comments,closedAt') : []
+  const open = issues.filter((x) => x.state === 'OPEN').map((x) => {
+    const labels = x.labels.map((l) => l.name), v = verdict(x.comments)
+    return { number: x.number, title: x.title, labels, verdict: v, next: nextAction(labels, v) }
+  })
+  const branches = gh('api', `repos/${repo}/branches?per_page=100`, '--paginate', '--jq', '.[].name').split('\n')
+  console.log(JSON.stringify({
+    repo, now: new Date().toISOString(), since,
+    devBranchExists: branches.includes(process.env.PR_BASE || 'dev'),
+    sprint: m ? { version: m.title, due: m.due_on, goal: m.description, done: issues.length - open.length, total: issues.length } : null,
+    upcoming: milestones.slice(1).map((x) => ({ version: x.title, due: x.due_on, open: x.open_issues, goal: x.description })),
+    closedSince: json('issue', 'list', '--state', 'closed', '--search', `closed:>=${since}`, '-L', '200', '--json', 'number,title,milestone'),
+    mergedSince: json('pr', 'list', '--state', 'merged', '--search', `merged:>=${since}`, '-L', '200', '--json', 'number,title,baseRefName'),
+    newSince: json('issue', 'list', '--state', 'open', '--search', `created:>=${since} no:milestone`, '-L', '200', '--json', 'number,title,labels'),
+    open,
+  }, null, 1))
+} else if (cmd === 'board') {
+  const [owner, number] = (process.env.SPRINT_PROJECT || '').split('/')
+  if (!number) throw new Error('set SPRINT_PROJECT=<owner>/<number>')
+  const project = json('project', 'view', number, '--owner', owner, '--format', 'json').id
+  const field = json('project', 'field-list', number, '--owner', owner, '--format', 'json').fields.find((f) => f.name === 'Status')
+  const q = `query($p:ID!,$endCursor:String){node(id:$p){... on ProjectV2{items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isArchived s:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} content{... on Issue{number state repository{nameWithOwner} labels(first:30){nodes{name}}}}}}}}}`
+  const items = gh('api', 'graphql', '--paginate', '-f', `query=${q}`, '-f', `p=${project}`, '--jq', '.data.node.items.nodes[]').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  let n = 0
+  for (const it of items) {
+    const c = it.content
+    if (it.isArchived || !c?.number || c.repository.nameWithOwner !== repo) continue
+    const l = c.labels.nodes.map((x) => x.name)
+    const want = c.state === 'CLOSED' ? 'Done'
+      : l.some((x) => ['in-progress', 'local-verified', 'needs-fix'].includes(x)) ? 'In Progress'
+      : l.some((x) => ['ready-for-test', 'in-verify', 'verified'].includes(x)) ? 'Ready for Test'
+      : null // no label says where it is: leave the owner's choice alone
+    if (!want || it.s?.name === want) continue
+    console.log(`#${c.number}: ${it.s?.name ?? '(none)'} -> ${want}`); n++
+    if (args.includes('--apply')) {
+      gh('project', 'item-edit', '--id', it.id, '--project-id', project, '--field-id', field.id, '--single-select-option-id', field.options.find((o) => o.name === want).id)
+    }
+  }
+  console.log(`${n} item(s) ${args.includes('--apply') ? 'updated' : 'would change'}`)
+} else {
+  console.error('usage: sprint.mjs status [--since <hours>] | board [--apply]'); process.exit(2)
+}
