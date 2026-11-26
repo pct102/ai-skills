@@ -57,8 +57,8 @@ Fill every section of `references/lesson-template.md`. The parts the cheap model
 ## 4. Pictures (only if the lesson has `_IMAGE_PICK`)
 
 1. Pick words that can be drawn unambiguously (a thing or an animal, not "ngoan" or "buộc"). One file per word, named `bai<n>-<ascii-slug>.jpg`.
-2. Write `subjects.json` as `{"bai67-luoc-rau": "boiled green vegetables in a pot"}`: describe the thing in English, never the Vietnamese word.
-3. In the repo: `node scripts/gen-viet-g1-images.js --subjects <path>/subjects.json` (Cloudflare Workers AI; keys from `.env.development.local`, never print them).
+2. Read `.agents/skills/image-generate/SKILL.md` in the repo and follow it. Write `subjects.json` as `{"bai67-luoc-rau": "boiled green vegetables in a pot"}`: describe the thing in English with its distinguishing features, never the Vietnamese word. A white subject (cow, stork, white cat) is `{"subject": "...", "white": true}`.
+3. In the repo: `node scripts/gen-viet-g1-images.js --subjects <path>/subjects.json` (local Z-Image-Turbo, switching to Cloudflare Workers AI by itself when local fails; keys from `.env.development.local`, never print them; add `--dir viet-g2` for grade 2). Report which pictures came from which provider.
 4. **Look at every image** with the Read tool. If it does not clearly show the word, rewrite the subject and regenerate (`--only <slug>`), up to 3 times; then drop the word.
 5. Add each accepted picture to `public/images/viet-g1/words.json` as `"bai67-luoc-rau.jpg": "luộc rau"`. The validator fails any option whose picture is recorded as another word.
 
