@@ -42,6 +42,7 @@ for l in "$target"/*; do
 done
 
 if [ "$hook" = 1 ]; then
+  mkdir -p "$repo/.git/hooks"   # a clone made without git templates has no hooks directory
   printf '#!/bin/sh\nexec bash "%s/tools/link-skills.sh"\n' "$repo" > "$repo/.git/hooks/post-merge"
   chmod +x "$repo/.git/hooks/post-merge"; echo "hook       .git/hooks/post-merge installed"
 fi
