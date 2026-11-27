@@ -265,7 +265,8 @@ const pagesOf = (body) => { const a = [...((body || '').match(/Affected pages?:?
 // A feature/enhancement is proven by running the new behaviour, not by a page crawl. Label enhancement/feature, or a "Xong khi"/"Done when" section.
 const lblOf = (i) => (i?.labels || []).map((x) => x?.name ?? x)
 const isFeature = (labels, body) => labels.some((l) => /^(enhancement|feature)$/i.test(l)) || /^#{1,4}\s*(Xong khi|Done when)\b/im.test(body || '')
-const profileOf = (R, n) => { const a = ghJson(['issue', 'view', String(n), '--repo', R, '--json', 'body,labels']), body = a.body || '', m = body.match(/QA profile:\*{0,2}\s*([\w-]+)/), feat = isFeature((a.labels || []).map((x) => x.name), body), name = m ? m[1] : feat ? setting('QA_FEATURE_PROFILE') : '' // no "QA profile:" line: a feature goes to QA_FEATURE_PROFILE (a local test role), a bug to the dev env
+const profileOf = (R, n) => { const a = ghJson(['issue', 'view', String(n), '--repo', R, '--json', 'body,labels']), body = a.body || '', m = body.match(/QA profile:\*{0,2}\s*([\w-]+)/), feat = isFeature((a.labels || []).map((x) => x.name), body), fallback = !m && feat ? setting('QA_FEATURE_PROFILE') : '' // no "QA profile:" line: a feature takes the QA_FEATURE_PROFILE role, but a localhost one never overrides QA_ENV_URL (dev is the default)
+  const name = m ? m[1] : fallback && !(setting('QA_ENV_URL') && isLocalUrl(profile(fallback)?.base)) ? fallback : ''
   const pf = name ? profile(name) : null; if (name && !pf) say(`#${n} the issue names QA profile "${name}" but it is not defined (QA_PROFILE_${name.toUpperCase().replace(/\W/g, '_')}_AUTH): verifying WITHOUT a login`); return pf }
 const verdictOf = (R, n) => { const a = ghJson(['issue', 'view', String(n), '--repo', R, '--json', 'state,labels']), l = a.labels.map((x) => x.name); return { state: a.state, labels: l, done: a.state === 'CLOSED' || l.includes('verified') || l.includes('needs-fix') } }
 
