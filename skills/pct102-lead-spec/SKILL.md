@@ -64,6 +64,11 @@ Fill every section of `references/lesson-template.md`. The parts the cheap model
 
 ## 5. Publish
 
+0. **Subtask rule (saves Vercel deploys: the Free plan allows 100 per day for the whole account).** Check whether the issue is a subtask: `gh api repos/{owner}/{repo}/issues/<n> --jq '.parent_issue_url'` (or the "Parent: #N" line on the issue). If it is, the work goes on the parent's task branch, never straight to `dev`. Use the branch the parent already has on origin or names in its body (for example `feature-400-new-dashboard`); only when none exists is it `task/issue-<parent>`. Below, `task/issue-<parent>` means that branch:
+   - Make sure `task/issue-<parent>` exists and is based on the latest `origin/dev` (create it from `origin/dev` if missing; if it is behind, `git rebase origin/dev` or merge `origin/dev` into it, and push). Do this first, every time.
+   - Branch the spec from it (`spec/issue-<n>` from `origin/task/issue-<parent>`), open the PR with `--base task/issue-<parent>`, and merge it there.
+   - Write into the spec's "done" section: "Base branch: `task/issue-<parent>`. Open the PR into it, not into `dev`. Only the parent issue's PR goes into `dev`."
+   - An issue with no parent follows step 1 as written.
 1. Branch from the latest `origin/dev`: `spec/issue-<n>`. Commit the spec directory, any pictures and `words.json`. Run `npm run spec:verify <spec.md>` for a feature spec; for a lesson, run the word check above on the final word list. Push and open a PR into `dev`. When its CI is green, merge it with `gh pr merge <pr> --rebase --delete-branch`, so the agent starts from a `dev` that has the spec and pictures.
 2. Comment on the issue in Vietnamese. Start with the PR link and the spec path. Then add one `<details>` section per part: words, confusions, passage, generators and matrix, samples, pictures (a table of word and file), and the rule IDs that apply. End with what "done" means, in checkable terms, including `npm run validate:generator -- --lesson <n>` exit 0.
 3. Labels: `gh issue edit <n> --add-label spec-ready --remove-label needs-spec`.
