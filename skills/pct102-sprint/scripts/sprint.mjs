@@ -22,9 +22,11 @@ export const verdict = (comments) => {
   return null
 }
 
-const nextAction = (labels, v) => {
+const nextAction = (labels, v, reopened) => {
   const has = (l) => labels.includes(l)
   if (has('needs-human') || has('needs-info')) return 'owner-decision'
+  // A running re-test, or a reopened issue not verified again, outranks any older verdict.
+  if (has('in-verify') || (reopened && !has('verified'))) return has('needs-fix') ? 'fix' : 'qa-verify'
   if (has('needs-fix') || v === 'FAIL') return 'fix'
   if (has('verified') || (v === 'PASS' && !has('local-verified'))) return 'close'
   if (has('local-verified')) return 'merge-to-dev'
@@ -42,10 +44,10 @@ if (cmd === 'status') {
   const since = new Date(Date.now() - hours * 3600e3).toISOString()
   const milestones = json('api', `repos/${repo}/milestones?state=open&per_page=100`).filter((m) => semver(m.title).length).sort(bySemver)
   const m = milestones[0]
-  const issues = m ? json('issue', 'list', '--milestone', m.title, '--state', 'all', '-L', '500', '--json', 'number,title,state,labels,comments,closedAt') : []
+  const issues = m ? json('issue', 'list', '--milestone', m.title, '--state', 'all', '-L', '500', '--json', 'number,title,state,stateReason,labels,comments,closedAt') : []
   const open = issues.filter((x) => x.state === 'OPEN').map((x) => {
     const labels = x.labels.map((l) => l.name), v = verdict(x.comments)
-    return { number: x.number, title: x.title, labels, verdict: v, next: nextAction(labels, v) }
+    return { number: x.number, title: x.title, labels, verdict: v, next: nextAction(labels, v, x.stateReason === 'REOPENED') }
   })
   const branches = gh('api', `repos/${repo}/branches?per_page=100`, '--paginate', '--jq', '.[].name').split('\n')
   console.log(JSON.stringify({
