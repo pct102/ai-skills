@@ -24,7 +24,7 @@ Argument: `daily` (default), `plan`, or `release`.
    - **Today**: numbered proposals grouped by `next`, at most what fits one day.
    - **Needs you**: `owner-decision` items and new issues without a milestone.
 4. Wait. Run only the numbers the user approves.
-5. Afterwards: `SPRINT_PROJECT=<owner>/<number> node .../sprint.mjs board --apply` and report what changed.
+5. Afterwards: `SPRINT_PROJECT=<owner>/<number> node .../sprint.mjs board --apply` and report what changed, including any view moved to the current sprint.
 
 | `next` | How to run it |
 |---|---|
@@ -56,6 +56,6 @@ Stop and ask only when a gate answer is no, CI fails, the PR cannot be merged cl
 4. PR `chore(release): vX.Y.Z` into dev. If the project's CI compares `package.json` with the newest tag, that PR fails before the tag exists: say so.
 5. Wait for CI to pass, then merge the PR. Check it contains only the release files.
 6. Tag the merge commit, push the tag, wait for its CI, `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md`, close the milestone.
-7. Check the dev deploy succeeded and shows the new version (say so if you cannot), run `board --apply` when `SPRINT_PROJECT` is set, then report once.
+7. Check the dev deploy succeeded and shows the new version (say so if you cannot), run `board --apply` (it also moves the board's current-sprint view to the next milestone), then report once. When `SPRINT_PROJECT` is unset, find it with `gh project list --owner <owner>`; if more than one project could be it, ask.
 
 Merging dev into main (production) is a separate approval, never part of this command.

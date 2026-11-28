@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // sprint.mjs status [--since <hours>]   read-only JSON: current sprint, what moved, next action per open issue
-// sprint.mjs board [--apply]            match the project board's Status to issue state (dry run without --apply)
+// sprint.mjs board [--apply]            match the project board's Status to issue state and move
+//                                       single-milestone views to the current sprint (dry run without --apply)
 // Run inside the project's git checkout. SPRINT_PROJECT=<owner>/<number> enables `board`.
 import { execFileSync } from 'node:child_process'
 
@@ -10,6 +11,7 @@ const [cmd = 'status', ...args] = process.argv.slice(2)
 const repo = json('repo', 'view', '--json', 'nameWithOwner').nameWithOwner
 const semver = (t) => (t.match(/^v(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number)
 const bySemver = (a, b) => { const x = semver(a.title), y = semver(b.title); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] }
+const openSprints = () => json('api', `repos/${repo}/milestones?state=open&per_page=100`).filter((m) => semver(m.title).length).sort(bySemver)
 
 // Latest QA verdict in the comments. The first verdict word near the top wins: later text often quotes an older verdict.
 export const verdict = (comments) => {
@@ -42,7 +44,7 @@ if (cmd === 'status') {
   const i = args.indexOf('--since')
   const hours = i >= 0 ? Number(args[i + 1]) : 24
   const since = new Date(Date.now() - hours * 3600e3).toISOString()
-  const milestones = json('api', `repos/${repo}/milestones?state=open&per_page=100`).filter((m) => semver(m.title).length).sort(bySemver)
+  const milestones = openSprints()
   const m = milestones[0]
   const issues = m ? json('issue', 'list', '--milestone', m.title, '--state', 'all', '-L', '500', '--json', 'number,title,state,stateReason,labels,comments,closedAt') : []
   const open = issues.filter((x) => x.state === 'OPEN').map((x) => {
@@ -83,6 +85,17 @@ if (cmd === 'status') {
     }
   }
   console.log(`${n} item(s) ${args.includes('--apply') ? 'updated' : 'would change'}`)
+  // A view filtered to one sprint milestone (and nothing else) follows the current sprint.
+  const sprint = openSprints()[0]?.title
+  const views = json('api', 'graphql', '-f', 'query=query($p:ID!){node(id:$p){... on ProjectV2{views(first:50){nodes{id name filter}}}}}', '-f', `p=${project}`).data.node.views.nodes
+  for (const view of views) {
+    const old = view.filter?.trim().match(/^milestone:"?(v\d+\.\d+\.\d+)"?$/)?.[1]
+    if (!sprint || !old || old === sprint) continue
+    console.log(`view "${view.name}": milestone:${old} -> milestone:${sprint}${args.includes('--apply') ? '' : ' (dry run)'}`)
+    if (args.includes('--apply')) {
+      gh('api', 'graphql', '-f', 'query=mutation($v:ID!,$f:String!){updateProjectV2View(input:{viewId:$v,filter:$f}){clientMutationId}}', '-f', `v=${view.id}`, '-f', `f=milestone:${sprint}`)
+    }
+  }
 } else {
   console.error('usage: sprint.mjs status [--since <hours>] | board [--apply]'); process.exit(2)
 }
