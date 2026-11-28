@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // sprint.mjs status [--since <hours>]   read-only JSON: current sprint, what moved, next action per open issue
-// sprint.mjs board [--apply]            match the project board's Status to issue state and move
-//                                       single-milestone views to the current sprint (dry run without --apply)
+// sprint.mjs board [--apply]            match the project board's Status to issue state, copy it to the GitHub
+//                                       issue status, and move single-milestone views to the current sprint
+//                                       (dry run without --apply)
 // Run inside the project's git checkout. SPRINT_PROJECT=<owner>/<number> enables `board`.
 import { execFileSync } from 'node:child_process'
 
@@ -67,8 +68,13 @@ if (cmd === 'status') {
   if (!number) throw new Error('set SPRINT_PROJECT=<owner>/<number>')
   const project = json('project', 'view', number, '--owner', owner, '--format', 'json').id
   const field = json('project', 'field-list', number, '--owner', owner, '--format', 'json').fields.find((f) => f.name === 'Status')
-  const q = `query($p:ID!,$endCursor:String){node(id:$p){... on ProjectV2{items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isArchived s:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} content{... on Issue{number state repository{nameWithOwner} labels(first:30){nodes{name}}}}}}}}}`
+  const q = `query($p:ID!,$endCursor:String){node(id:$p){... on ProjectV2{items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isArchived s:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} content{... on Issue{id number state status{name} milestone{title} repository{nameWithOwner} labels(first:30){nodes{name}}}}}}}}}`
   const items = gh('api', 'graphql', '--paginate', '-f', `query=${q}`, '-f', `p=${project}`, '--jq', '.data.node.items.nodes[]').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  const [repoOwner, repoName] = repo.split('/')
+  const issueStatuses = json('api', 'graphql', '-f', 'query=query($o:String!,$r:String!){repository(owner:$o,name:$r){planningStatuses(first:20){nodes{id name}}}}', '-f', `o=${repoOwner}`, '-f', `r=${repoName}`).data.repository.planningStatuses?.nodes ?? []
+  // Board Status -> GitHub issue status. The board is the source.
+  const toIssue = { Backlog: 'Backlog', Todo: 'Todo', 'In Progress': 'In progress', 'Ready for Test': 'In review', Done: 'Done' }
+  const has = (name) => field.options.some((o) => o.name === name)
   let n = 0
   for (const it of items) {
     const c = it.content
@@ -77,14 +83,27 @@ if (cmd === 'status') {
     const want = c.state === 'CLOSED' ? 'Done'
       : l.some((x) => ['in-progress', 'local-verified', 'needs-fix'].includes(x)) ? 'In Progress'
       : l.some((x) => ['ready-for-test', 'in-verify', 'verified'].includes(x)) ? 'Ready for Test'
-      : null // no label says where it is: leave the owner's choice alone
-    if (!want || it.s?.name === want) continue
-    console.log(`#${c.number}: ${it.s?.name ?? '(none)'} -> ${want}`); n++
-    if (args.includes('--apply')) {
-      gh('project', 'item-edit', '--id', it.id, '--project-id', project, '--field-id', field.id, '--single-select-option-id', field.options.find((o) => o.name === want).id)
+      // No label says where it is: only Backlog <-> Todo follows the milestone, any other choice stays the owner's.
+      : !has('Backlog') ? null
+      : c.milestone && (!it.s || it.s.name === 'Backlog') ? 'Todo'
+      : !c.milestone && (!it.s || it.s.name === 'Todo') ? 'Backlog'
+      : null
+    if (want && it.s?.name !== want) {
+      console.log(`#${c.number}: ${it.s?.name ?? '(none)'} -> ${want}`); n++
+      if (args.includes('--apply')) {
+        gh('project', 'item-edit', '--id', it.id, '--project-id', project, '--field-id', field.id, '--single-select-option-id', field.options.find((o) => o.name === want).id)
+      }
+    }
+    // Closed issues keep GitHub's own status (Done, Not planned, Duplicate).
+    const target = c.state === 'OPEN' && issueStatuses.find((s) => s.name === toIssue[want ?? it.s?.name])
+    if (target && c.status?.name !== target.name) {
+      console.log(`#${c.number}: issue status ${c.status?.name ?? '(none)'} -> ${target.name}`); n++
+      if (args.includes('--apply')) {
+        gh('api', 'graphql', '-f', 'query=mutation($i:ID!,$s:ID!){setIssueStatus(input:{issueId:$i,statusId:$s}){clientMutationId}}', '-f', `i=${c.id}`, '-f', `s=${target.id}`)
+      }
     }
   }
-  console.log(`${n} item(s) ${args.includes('--apply') ? 'updated' : 'would change'}`)
+  console.log(`${n} change(s) ${args.includes('--apply') ? 'applied' : 'pending (dry run)'}`)
   // A view filtered to one sprint milestone (and nothing else) follows the current sprint.
   const sprint = openSprints()[0]?.title
   const views = json('api', 'graphql', '-f', 'query=query($p:ID!){node(id:$p){... on ProjectV2{views(first:50){nodes{id name filter}}}}}', '-f', `p=${project}`).data.node.views.nodes

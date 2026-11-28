@@ -38,6 +38,18 @@ Argument: `daily` (default), `plan`, or `release`.
 
 If the project drives agents through issue comments (earlier comments mention a bot account to implement or verify), offer that route too, copy the wording and account names from those comments, and post only after approval. Never start work on an issue another agent is already on.
 
+## Statuses
+
+The board's `Status` is the source; `board --apply` copies it to GitHub's issue status. Nothing syncs between runs.
+
+| Board `Status` | Issue status | Meaning |
+|---|---|---|
+| Backlog | Backlog | no milestone yet |
+| Todo | Todo | in a sprint, not started |
+| In Progress | In progress | being worked on |
+| Ready for Test | In review | being tested |
+| Done | Done | closed |
+
 ## plan
 
 1. Run `status`. List what is left in the current sprint, then candidates: carry-over, `priority:high`, bugs with `target:` this version, then features that are `spec-ready`.
