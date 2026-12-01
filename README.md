@@ -9,6 +9,7 @@ Personal AI software delivery skills.
 - `feature-autopilot`: hands-off feature delivery; Claude leads, opencode agents build (in parallel slices when the feature is big) and QA writes and runs the e2e suite from a test contract; QA is a required, machine-checked gate
 - `feature-diagrams`: after acceptance, draws how the feature is built and what the user does (Archify)
 - `bug-fix`: reproduce, isolate, confirm, regress, fix, verify
+- `pct102-papercuts`: logs repository friction (flaky script, misleading error, gotcha) to the project's `.agents/PAPERCUTS.md`, and reviews that log on request
 - `pct102-frontend-patterns`: frontend component selection, integration, motion, accessibility, and visual QA
 - `pct102-ui-qa`: black-box UI QA from a URL (clicks, dropdowns, scroll, resize, drag, dark mode, responsive, transitions) with GitHub issue drafts
 - `pct102-dev-fix`: fixes one small GitHub issue from its URL, comments before/after evidence, sets `ready-for-test` (no autopilot)
@@ -34,6 +35,7 @@ Start here. "Ref" means a file in `references/` (an optional external tool, inst
 | Design a new UI (style, colors, fonts) | ui-ux-pro-max (ref), then `pct102-frontend-patterns`, then `impeccable` |
 | Write or review React / Next.js code for speed | `vercel-react-best-practices` |
 | Build a company or marketing site that stands out | taste-skill (ref) |
+| Note repo friction so the next agent does not hit it again | `pct102-papercuts` |
 | Test a web UI from its URL | `pct102-ui-qa`, `pct102-qa-verify` |
 | Test a native or Electron app by hand | agent-desktop (ref, manual only) |
 | Read a PDF, Word, Excel, slide file | `markitdown` |
