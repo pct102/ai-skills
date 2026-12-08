@@ -34,7 +34,7 @@ One sprint: `inception` → `daily` each day → `release` → `review` → `ret
 | `next` | How to run it |
 |---|---|
 | `close` | Show the verdict link. Close only the issues the user approves. |
-| `qa-verify` | `pct102-qa-verify` for one, `pct102-qa-lead-verify` for the queue |
+| `qa-verify` | First check the code is really on the branch the env deploys (the project's script for that, if its `AGENTS.md` names one); not there means propose the merge instead. Then `pct102-qa-verify` for one, `pct102-qa-lead-verify` for the queue |
 | `fix` | `pct102-dev-fix` for one, `pct102-dev-lead-fix` for `auto-fix` ones |
 | `spec` | `pct102-lead-spec` |
 | `implement` | `feature-autopilot` |
@@ -57,7 +57,7 @@ The board's `Status` is the source; `board --apply` copies it to GitHub's issue 
 
 ## inception
 
-0. Read the last sprint's `.sdlc/sprint/<v>/review.md` and `retro.md` when present: open review defects are carry-over, and approved retro changes not yet made go first.
+0. Read the last sprint's `Sprint <v> review` and `Retro <v>` issues (or `.sdlc/sprint/<v>/` on the machine that wrote them): open review defects are carry-over, and approved retro changes not yet made go first.
 1. Run `status`. List what is left in the current sprint, then candidates: carry-over, `priority:high`, bugs with `target:` this version, then features that are `spec-ready`.
 2. Size the sprint from how many issues the last closed milestone really finished; with no history, say it is a guess.
 3. Show the table (version, due Sunday, goal, issues), and for each issue: its "done when", whether it needs a spec, and who builds and who verifies. After approval: create the milestone (`gh api repos/<repo>/milestones -f title= -f due_on=`) and `gh issue edit <n> --milestone <v>`.
