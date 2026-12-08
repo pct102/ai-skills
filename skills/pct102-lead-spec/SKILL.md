@@ -56,11 +56,15 @@ Fill every section of `references/lesson-template.md`. The parts the cheap model
 
 ## 4. Pictures (only if the lesson has `_IMAGE_PICK`)
 
-1. Pick words that can be drawn unambiguously (a thing or an animal, not "ngoan" or "buộc"). One file per word, named `bai<n>-<ascii-slug>.jpg`.
-2. Read `.agents/skills/image-generate/SKILL.md` in the repo and follow it. Write `subjects.json` as `{"bai67-luoc-rau": "boiled green vegetables in a pot"}`: describe the thing in English with its distinguishing features, never the Vietnamese word. A white subject (cow, stork, white cat) is `{"subject": "...", "white": true}`.
-3. In the repo: `node scripts/gen-viet-g1-images.js --subjects <path>/subjects.json` (local Z-Image-Turbo, switching to Cloudflare Workers AI by itself when local fails; keys from `.env.development.local`, never print them; add `--dir viet-g2` for grade 2). Report which pictures came from which provider.
-4. **Look at every image** with the Read tool. If it does not clearly show the word, rewrite the subject and regenerate (`--only <slug>`), up to 3 times; then drop the word.
-5. Add each accepted picture to `public/images/viet-g1/words.json` as `"bai67-luoc-rau.jpg": "luộc rau"`. The validator fails any option whose picture is recorded as another word.
+Pictures live in one shared library, one file per thing, for every lesson, grade and subject: `public/images/library/<english-concept>.jpg` (issue #801, spec `.sdlc/features/2026-12-02-image-library-concept-naming/spec.md`). Never name a file after a lesson (`bai<n>-`) or in accent-stripped Vietnamese: that is what produced three flag files and `canh` / `canh2`.
+
+0. **Guard.** If the repo has no `scripts/images-find.js`, #801 is not built yet. Do NOT generate pictures: list the words that need one in the spec and tell the owner.
+1. Pick words that can be drawn unambiguously (a thing or an animal, not "ngoan" or "buộc").
+2. **Look up first:** `npm run images:find -- "<word>" ...` for every word. An `approved` hit is reused as `/images/library/<concept>.jpg`; never draw it again. Record reuse in the spec.
+3. For each miss, name the concept: English ASCII describing what is drawn, no digits, no lesson or grade, `vn-` prefix only for things with no English word (`toad`, `soup`, `tree-branch`). Write `subjects.json` as `{"toad": {"subject": "A brown toad with bumpy warty skin, sitting, side view, only the toad, no rock, no plants", "vi": ["con cóc", "cóc"]}}`: describe the thing in English with its distinguishing features, never the Vietnamese word; `vi` lists every Vietnamese label the picture may illustrate. A white subject (cow, stork, white cat) adds `"white": true`. Follow `.agents/skills/image-generate/SKILL.md` in the repo.
+4. In the repo: `npm run images:gen -- --subjects <path>/subjects.json` (local Z-Image-Turbo, switching to Cloudflare Workers AI by itself when local fails; keys from `.env.development.local`, never print them). Report which pictures came from which provider. Never conclude "mflux is not installed" from `which mflux` or a missing `.env.development.local`: the tool is `~/.local/bin/mflux-generate-z-image-turbo` (not on PATH) and the model is `~/Models/Z-Image-Turbo`; check with `ls` on those two paths, then just run the script and read its own output. No service has to be started. If it hangs, check `sysctl vm.swapusage` and see the repo's `image-generate` skill (q8 model).
+5. **Look at every image** with the Read tool (`npm run images:sheet -- --status pending-review --out <dir>` makes a labelled sheet) and check it against Q1–Q26 of the repo's `image-generate` skill. If it does not clearly show the word, fix the subject and regenerate (`--redo <concept>`), up to 3 times; then drop the word.
+6. `npm run images:approve -- <concept>[,<concept>] --i-looked-at-every-image`. The validator then fails any option whose picture does not list that word in `vi`.
 
 ## 5. Publish
 
@@ -69,7 +73,7 @@ Fill every section of `references/lesson-template.md`. The parts the cheap model
    - Branch the spec from it (`spec/issue-<n>` from `origin/task/issue-<parent>`), open the PR with `--base task/issue-<parent>`, and merge it there.
    - Write into the spec's "done" section: "Base branch: `task/issue-<parent>`. Open the PR into it, not into `dev`. Only the parent issue's PR goes into `dev`."
    - An issue with no parent follows step 1 as written.
-1. Branch from the latest `origin/dev`: `spec/issue-<n>`. Commit the spec directory, any pictures and `words.json`. Run `npm run spec:verify <spec.md>` for a feature spec; for a lesson, run the word check above on the final word list. Push and open a PR into `dev`. When its CI is green, merge it with `gh pr merge <pr> --rebase --delete-branch`, so the agent starts from a `dev` that has the spec and pictures.
+1. Branch from the latest `origin/dev`: `spec/issue-<n>`. Commit the spec directory, any new pictures and `public/images/library/index.json`. Run `npm run spec:verify <spec.md>` for a feature spec; for a lesson, run the word check above on the final word list. Push and open a PR into `dev`. When its CI is green, merge it with `gh pr merge <pr> --rebase --delete-branch`, so the agent starts from a `dev` that has the spec and pictures.
 2. Comment on the issue in Vietnamese. Start with the PR link and the spec path. Then add one `<details>` section per part: words, confusions, passage, generators and matrix, samples, pictures (a table of word and file), and the rule IDs that apply. End with what "done" means, in checkable terms, including `npm run validate:generator -- --lesson <n>` exit 0.
 3. Labels: `gh issue edit <n> --add-label spec-ready --remove-label needs-spec`.
 4. Tell the owner the spec is ready and which accounts to tag. Do not tag the agent yourself; the owner decides who builds and who verifies.
@@ -79,5 +83,5 @@ Fill every section of `references/lesson-template.md`. The parts the cheap model
 - [ ] Every word in the spec passes the dictionary check, or is in `vi-syllables-extra.txt` with a reason.
 - [ ] 10–15 keys, each with at least 10 bank items, and a cognitive level for each.
 - [ ] 10 samples re-solved blind, with no mismatch left.
-- [ ] Every picture was looked at and recorded in `words.json`.
+- [ ] Every picture was looked up in the library first, and every new one was looked at and approved (`images:approve`).
 - [ ] Spec PR merged into `dev`; issue comment posted; `spec-ready` set.
