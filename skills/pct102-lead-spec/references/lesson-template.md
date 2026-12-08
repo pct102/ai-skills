@@ -47,9 +47,10 @@ Nhận biết: <k> khoá · Thông hiểu: <k> · Vận dụng: <k> (cần ≥2 
 
 ## 7. Ảnh (chỉ khi có `_IMAGE_PICK`)
 
-| Từ | File | Đã nhìn ảnh | Ghi vào `words.json` |
+| Từ | Khái niệm (`public/images/library/<khái-niệm>.jpg`) | Dùng lại hay vẽ mới | Đã nhìn và duyệt (`images:approve`) |
 |---|---|---|---|
-| luộc rau | `bai<n>-luoc-rau.jpg` | ✓ | ✓ |
+| luộc rau | `boiled-greens` | vẽ mới | ✓ |
+| lá cờ | `flag-vietnam` | dùng lại (`images:find`) | không cần |
 
 ## 8. Bài học liên quan
 

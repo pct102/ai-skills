@@ -13,6 +13,7 @@ Personal AI software delivery skills.
 - `pct102-frontend-patterns`: frontend component selection, integration, motion, accessibility, and visual QA
 - `pct102-ui-qa`: black-box UI QA from a URL (clicks, dropdowns, scroll, resize, drag, dark mode, responsive, transitions) with GitHub issue drafts
 - `pct102-dev-fix`: fixes one small GitHub issue from its URL, comments before/after evidence, sets `ready-for-test` (no autopilot)
+- `pct102-sprint`: one-week sprint on GitHub: `inception`, `daily`, `release`, `review` (re-test what shipped), `retro` (repeated trouble → proposed rule changes)
 - `pct102-qa-verify`: independently verifies a `ready-for-test` issue (on the local app or a deployed env URL), sweeps for sibling defects, sets `verified` or `needs-fix`, and closes it with `--close` when the fix is live
 - `pct102-qa-review` (`qareview`): completes an issue a person filed by hand (not from ui-qa): reproduces it, appends steps / expected / actual / affected pages, retitles it `[QA] <Area>: <problem>`, and labels it `qa-reviewed` + `auto-fix` (so `devfix` takes it) or `needs-info` when it cannot be reproduced
 - `pct102-lesson`: a classroom lesson as one printable HTML (student sheet plus teacher frame), built on Matt Pocock's `teach`, plus an optional interactive HTML slide deck for projecting
