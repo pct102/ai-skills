@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 // sprint.mjs status [--since <hours>]   read-only JSON: current sprint, what moved, next action per open issue
+// sprint.mjs recurring --mark <id>[,<id>]   remember that a repeated-problem pattern was reported this sprint
 // sprint.mjs board [--apply]            match the project board's Status to issue state, copy it to the GitHub
 //                                       issue status, and move single-milestone views to the current sprint
 //                                       (dry run without --apply)
 // Run inside the project's git checkout. SPRINT_PROJECT=<owner>/<number> enables `board`.
 import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 const json = (...a) => JSON.parse(gh(...a))
@@ -13,6 +18,55 @@ const repo = json('repo', 'view', '--json', 'nameWithOwner').nameWithOwner
 const semver = (t) => (t.match(/^v(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number)
 const bySemver = (a, b) => { const x = semver(a.title), y = semver(b.title); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] }
 const openSprints = () => json('api', `repos/${repo}/milestones?state=open&per_page=100`).filter((m) => semver(m.title).length).sort(bySemver)
+
+
+// ---- parents: an open issue with sub-issues. `ready` = every subtask is closed, local-verified or verified.
+const parentsOf = (m) => {
+  const [o, r] = repo.split('/')
+  const list = []
+  let after = null
+  do {
+    const out = json('api', 'graphql', '-f', 'query=query($o:String!,$r:String!,$m:Int!,$a:String){repository(owner:$o,name:$r){milestone(number:$m){issues(first:100,after:$a,states:OPEN){pageInfo{hasNextPage endCursor} nodes{number title subIssuesSummary{total}}}}}}',
+      '-f', `o=${o}`, '-f', `r=${r}`, '-F', `m=${m.number}`, ...(after ? ['-f', `a=${after}`] : [])).data.repository.milestone.issues
+    list.push(...out.nodes.filter((n) => n.subIssuesSummary.total > 0))
+    after = out.pageInfo.hasNextPage ? out.pageInfo.endCursor : null
+  } while (after)
+  return list.map((p) => {
+    const subs = json('api', 'graphql', '-f', 'query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){subIssues(first:100){nodes{number state labels(first:30){nodes{name}}}}}}}',
+      '-f', `o=${o}`, '-f', `r=${r}`, '-F', `n=${p.number}`).data.repository.issue.subIssues.nodes
+    const lab = (s) => s.labels.nodes.map((l) => l.name)
+    const done = (s) => s.state === 'CLOSED' || lab(s).includes('verified')
+    const local = (s) => lab(s).includes('local-verified')
+    return {
+      number: p.number, title: p.title, total: subs.length,
+      closed: subs.filter((s) => s.state === 'CLOSED').length,
+      verified: subs.filter((s) => lab(s).includes('verified')).length,
+      localVerified: subs.filter(local).length,
+      notReady: subs.filter((s) => !done(s) && !local(s)).map((s) => s.number),
+      ready: subs.length > 0 && subs.every((s) => done(s) || local(s)),
+    }
+  })
+}
+
+// ---- repeated problems: the same trouble in >= `threshold` issues of the sprint is a rule/spec/skill/prompt problem,
+// not bad luck. Patterns live in references/patterns.json; a pattern is reported once per sprint (state file below).
+const here = dirname(fileURLToPath(import.meta.url))
+const PATTERNS = JSON.parse(readFileSync(join(here, '..', 'references', 'patterns.json'), 'utf8'))
+const stateFile = (version) => join(homedir(), '.local', 'state', 'pct102-sprint', repo.replace('/', '__'), `${version}-recurring.json`)
+const reportedIds = (version) => (existsSync(stateFile(version)) ? JSON.parse(readFileSync(stateFile(version), 'utf8')) : [])
+export const recurringOf = (issues, version, owner, now = Date.now(), threshold = 5) => PATTERNS.map((p) => {
+  const re = new RegExp(p.regex, 'i')
+  const hit = issues.filter((x) => {
+    const cs = x.comments.filter((c) => (c.author?.login ?? '') !== owner)
+    if (p.kind === 'stalled') {
+      const last = x.comments.at(-1)
+      return x.state === 'OPEN' && last && (last.author?.login ?? '') !== owner && re.test(last.body)
+        && now - Date.parse(last.createdAt) > p.hours * 3600e3 && !x.labels.some((l) => l.name === 'verified')
+    }
+    return cs.some((c) => re.test(p.head ? c.body.split('\n').filter((l) => l.trim()).slice(0, 4).join('\n') : c.body))
+  }).map((x) => x.number)
+  return { id: p.id, title: p.title, count: hit.length, issues: hit.slice(0, 40), threshold, crossed: hit.length >= threshold, alreadyReported: reportedIds(version).includes(p.id), fix: p.fix }
+})
 
 // Latest QA verdict in the comments. The first verdict word near the top wins: later text often quotes an older verdict.
 export const verdict = (comments) => {
@@ -61,8 +115,18 @@ if (cmd === 'status') {
     closedSince: json('issue', 'list', '--state', 'closed', '--search', `closed:>=${since}`, '-L', '200', '--json', 'number,title,milestone'),
     mergedSince: json('pr', 'list', '--state', 'merged', '--search', `merged:>=${since}`, '-L', '200', '--json', 'number,title,baseRefName'),
     newSince: json('issue', 'list', '--state', 'open', '--search', `created:>=${since} no:milestone`, '-L', '200', '--json', 'number,title,labels'),
+    parents: m ? parentsOf(m) : [],
+    recurring: m ? recurringOf(issues, m.title, repo.split('/')[0]) : [],
     open,
   }, null, 1))
+} else if (cmd === 'recurring') {
+  const i = args.indexOf('--mark')
+  const version = openSprints()[0]?.title
+  if (i < 0 || !args[i + 1] || !version) { console.error('usage: sprint.mjs recurring --mark <id>[,<id>]'); process.exit(2) }
+  const ids = [...new Set([...reportedIds(version), ...args[i + 1].split(',')])]
+  mkdirSync(dirname(stateFile(version)), { recursive: true })
+  writeFileSync(stateFile(version), JSON.stringify(ids))
+  console.log(`marked as reported for ${version}: ${ids.join(', ')}`)
 } else if (cmd === 'board') {
   const [owner, number] = (process.env.SPRINT_PROJECT || '').split('/')
   if (!number) throw new Error('set SPRINT_PROJECT=<owner>/<number>')
@@ -116,5 +180,5 @@ if (cmd === 'status') {
     }
   }
 } else {
-  console.error('usage: sprint.mjs status [--since <hours>] | board [--apply]'); process.exit(2)
+  console.error('usage: sprint.mjs status [--since <hours>] | recurring --mark <id> | board [--apply]'); process.exit(2)
 }

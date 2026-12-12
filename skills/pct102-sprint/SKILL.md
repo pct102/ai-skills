@@ -22,23 +22,23 @@ One sprint: `inception` → `daily` each day → `release` → `review` → `ret
 ## daily
 
 1. `node ${AI_SKILLS_HOME:-$HOME/ai-skills}/skills/pct102-sprint/scripts/sprint.mjs status` (on Monday or after a break: `--since 72`).
-2. If `devBranchExists` is false, say so first and propose nothing that needs it.
+2. If `devBranchExists` is false, say so first and propose nothing that needs it. The JSON also carries `parents` (progress of every parent issue: subtasks `verified`, `local-verified`, `ready`) and `recurring` (repeated-problem patterns, below).
 3. Reply in four short blocks:
    - **Since yesterday**: closed issues, merged PRs (say which merged into a parent branch, not dev).
    - **Sprint**: version, done/total, days left, on track or not (done share against elapsed share).
    - **Today**: numbered proposals grouped by `next`, at most what fits one day.
-   - **Needs you**: `owner-decision` items and new issues without a milestone.
+   - **Needs you**: `owner-decision` items and new issues without a milestone. Then **Lặp lại**: every entry of `recurring` with `crossed` true and `alreadyReported` false (the same trouble in 5 or more issues of this sprint). For each: the count, 3 example issue numbers, and the proposed fix from `fix` (a rule, spec, skill or prompt change), so the owner decides now and not at the retro. After reporting run `sprint.mjs recurring --mark <id>[,<id>]` so it is not repeated; a pattern whose count grows by 5 or more after that is reported again. The counts come from keyword matching on comments: say they are approximate.
 4. Wait. Run only the numbers the user approves.
 5. Afterwards: `SPRINT_PROJECT=<owner>/<number> node .../sprint.mjs board --apply` and report what changed, including any view moved to the current sprint.
 
 | `next` | How to run it |
 |---|---|
-| `close` | Show the verdict link. Close only the issues the user approves. |
-| `qa-verify` | First check the code is really on the branch the env deploys (the project's script for that, if its `AGENTS.md` names one); not there means propose the merge instead. Then `pct102-qa-verify` for one, `pct102-qa-lead-verify` for the queue |
+| `close` | Show the verdict link. Close only the issues the user approves. **Closing a parent closes its subtasks:** when the owner approves closing a parent that is `verified`, close each open subtask too (`gh issue close <n> --reason completed --comment "Đóng cùng issue cha #<parent> (100% subtask done)."`) and comment on the parent "100% subtask done nên close". A parent is closed only when `parents[].verified + closed` equals `total`, or the parent itself carries `verified` after the parent QA of AGENTS.md §1c. |
+| `qa-verify` | First check the code is really on the branch the env deploys (the project's script for that, if its `AGENTS.md` names one); not there means propose the merge instead. Then `pct102-qa-verify` for one, `pct102-qa-lead-verify` for the queue. **When the project has parents (AGENTS.md §1c) QA is asked on the PARENT issue, never on a subtask:** propose "Dev: @x , QA: @y" plus a `qaverify` comment on the parent, after the parent PR is merged and the owner ran `lessons:tag`. |
 | `fix` | `pct102-dev-fix` for one, `pct102-dev-lead-fix` for `auto-fix` ones |
 | `spec` | `pct102-lead-spec` |
 | `implement` | `feature-autopilot` |
-| `merge-to-dev` | Check the parent branch's other subtasks; open the parent PR into dev when they are done |
+| `merge-to-dev` | Use `parents`: a parent with `ready` true (every subtask closed, `verified` or `local-verified`) and no merged parent PR gets its PR into dev (AGENTS.md §1c step 2: merge latest `origin/dev` into the parent branch, run `npm test` and `validate:generator` for its lessons, PR, merge when CI is green). A parent with `notReady` subtasks: name them and why (`in-progress`, silent bot, blocked) instead. Subtasks are never QA'd one by one. |
 | `in-progress` | Leave it. Flag it if nothing changed for a day. |
 
 If the project drives agents through issue comments (earlier comments mention a bot account to implement or verify), offer that route too, copy the wording and account names from those comments, and post only after approval. Never start work on an issue another agent is already on.
