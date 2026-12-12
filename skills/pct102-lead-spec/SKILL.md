@@ -53,8 +53,15 @@ Fill every section of `references/lesson-template.md`. The parts the cheap model
 - **Generators.** 10–15 keys: the 7 required for the lesson type (§1) plus optional ones that fit. For each: key, factory, what it asks, bank items (at least 10), which rule IDs apply.
 - **Matrix** (from `pct102-exam`). Each key gets a cognitive level: Nhận biết, Thông hiểu or Vận dụng. A lesson needs at least two keys at Thông hiểu or above.
 - **Samples.** 10 sample questions across the keys, each with its answer. Then **re-solve each from the question alone, without looking at your answer**, and fix any mismatch. Wrong keys are the main failure of model-written questions.
+- **The pack is code, in the spec (§5.5 of the template).** The free model that implements retypes tables badly, and a spec item that the repo's validator rejects (a word missing from the dictionary, `fill-answer-not-in-text`, a 7-card reorder) only shows up after the Dev has built the lesson: five lessons of the 41–50 batch stopped on exactly this and waited for the owner. So you write the final pack file yourself, as a fenced block ` ```ts file=<repo path> `, and prove it before publishing:
+  1. In a throw-away worktree from `origin/dev` (never commit this): `node scripts/spec/pack-from-spec.mjs --write <spec.md> --lesson <n>`, add the registry import and table line and the tag line the spec names, then run `npm run validate:generator -- --grade <g> --lesson <n>` and `npx tsc --noEmit`.
+  2. Anything the validator rejects is **your** defect: change the item in the spec (replace the word, shorten the reorder, keep the blank's word inside the passage), then run again. Do not leave a "NOT FOUND" or a HARD finding for the Dev to settle, and do not add a syllable to `vi-syllables-extra.txt` unless it is a real word the dictionary lacks, with the reason on its line.
+  3. Paste the result line (`N keys x 200 seeds, HARD 0 …`) into the spec header. No HARD 0 line, no `spec-ready`.
+  Start the pack from the nearest existing one of the same grade (`lib/question-engine/generators/vietG<g>PackL*.ts`) so factories and bank shapes match.
 
 ## 4. Pictures (only if the lesson has `_IMAGE_PICK`)
+
+**Reuse before drawing, across the whole parent.** A parent covers several lessons and a picture serves every lesson, grade and subject. Before drawing for a subtask, read the parent's spec (and its siblings' pictures tables) and run `npm run images:find` for every word: a picture the parent or a sibling already made, or that the library already holds as `approved`, is reused and recorded as "dùng lại"; never drawn twice. Draw only what no one has drawn. The QA no longer re-looks at library pictures (AGENTS.md §1b), so the only human look is yours here and the owner's on the spec PR below.
 
 Pictures live in one shared library, one file per thing, for every lesson, grade and subject: `public/images/library/<english-concept>.jpg` (issue #801, spec `.sdlc/features/2026-12-02-image-library-concept-naming/spec.md`). Never name a file after a lesson (`bai<n>-`) or in accent-stripped Vietnamese: that is what produced three flag files and `canh` / `canh2`.
 
@@ -73,15 +80,26 @@ Pictures live in one shared library, one file per thing, for every lesson, grade
    - Branch the spec from it (`spec/issue-<n>` from `origin/task/issue-<parent>`), open the PR with `--base task/issue-<parent>`, and merge it there.
    - Write into the spec's "done" section: "Base branch: `task/issue-<parent>`. Open the PR into it, not into `dev`. Only the parent issue's PR goes into `dev`."
    - An issue with no parent follows step 1 as written.
-1. Branch from the latest `origin/dev`: `spec/issue-<n>`. Commit the spec directory, any new pictures and `public/images/library/index.json`. Run `npm run spec:verify <spec.md>` for a feature spec; for a lesson, run the word check above on the final word list. Push and open a PR into `dev`. When its CI is green, merge it with `gh pr merge <pr> --rebase --delete-branch`, so the agent starts from a `dev` that has the spec and pictures.
+1. Branch from the latest `origin/dev`: `spec/issue-<n>`. Commit the spec directory, any new pictures and `public/images/library/index.json`. Run `npm run spec:verify <spec.md>` for a feature spec; for a lesson, the pack proof of §3 replaces the word check. Push and open a PR into `dev`. **Merge policy:**
+   - No new or changed file under `public/images/library/` (`git diff --name-only origin/dev...HEAD -- public/images/library/` prints nothing): when CI is green, merge it yourself with `gh pr merge <pr> --rebase --delete-branch`, so the agent starts from a `dev` that has the spec. No owner review is needed.
+   - Any new or changed picture: **do not merge.** Leave the PR open, attach the labelled sheet (`npm run images:sheet`), tell the owner which pictures are new, and wait for the owner's merge. That review is the only human look a picture gets; after it, QA relies on the validator.
 2. Comment on the issue in Vietnamese. Start with the PR link and the spec path. Then add one `<details>` section per part: words, confusions, passage, generators and matrix, samples, pictures (a table of word and file), and the rule IDs that apply. End with what "done" means, in checkable terms, including `npm run validate:generator -- --lesson <n>` exit 0.
 3. Labels: `gh issue edit <n> --add-label spec-ready --remove-label needs-spec`.
 4. Tell the owner the spec is ready and which accounts to tag. Do not tag the agent yourself; the owner decides who builds and who verifies.
 
+## 6. Parent first, then its subtasks
+
+A MUGA parent ("Phần 5/7 — Bài 41–50") is specced once and its subtasks (one per lesson) are marked ready from that spec:
+
+1. **Parent.** Write one `spec.md` for the whole part: the shared decisions (conventions, word list, confusions, pictures table) and, for each lesson, its §5.5 pack block with the proof of §3. Make and approve the pictures for all lessons here (reuse first, §4). Publish with the merge policy of §5 step 1: no new pictures merges itself, new pictures wait for the owner.
+2. **Each subtask.** No new spec file and no new PR. Check the parent spec has a pack block for this lesson and that `pack-from-spec.mjs --check` on a clean `origin/dev` tree reports it as MISSING (not built yet) rather than DIFFERS. Skip drawing: the parent already did. Comment on the subtask with the pointer ("Spec của phần #<parent> đã merge vào `dev`: `<path>`, mục Bài <n>"), the base branch (`task/issue-<parent>`), the tag line, and the proof result line; set `spec-ready`.
+3. **No QA role on a subtask.** The owner gives each subtask a Dev only; QA works on the parent after the parent merged into `dev` (AGENTS.md §1c).
+
 ## Done when
 
-- [ ] Every word in the spec passes the dictionary check, or is in `vi-syllables-extra.txt` with a reason.
+- [ ] The pack block is in the spec, `validate:generator` printed HARD 0 for it on a clean `origin/dev` tree, and the result line is in the spec header.
+- [ ] Every syllable the spec uses passes the dictionary, or is in `vi-syllables-extra.txt` with a reason on its line.
 - [ ] 10–15 keys, each with at least 10 bank items, and a cognitive level for each.
 - [ ] 10 samples re-solved blind, with no mismatch left.
-- [ ] Every picture was looked up in the library first, and every new one was looked at and approved (`images:approve`).
-- [ ] Spec PR merged into `dev`; issue comment posted; `spec-ready` set.
+- [ ] Every picture was looked up in the library first (and in the parent spec); every new one was looked at and approved (`images:approve`).
+- [ ] Spec PR merged into `dev` (itself when no new pictures; by the owner when there are); issue comment posted; `spec-ready` set.
