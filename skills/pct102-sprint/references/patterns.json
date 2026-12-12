@@ -1,0 +1,41 @@
+[
+  {
+    "id": "eyes-needed",
+    "title": "QA chặn vì cần mắt người xem ảnh",
+    "regex": "cần mắt người|không đọc được ảnh|chỉ đọc chữ",
+    "fix": "Luật ảnh ở AGENTS.md §1b: bằng chứng ảnh là kết quả validator (image-mismatch) và images-check, không xem từng ảnh; chỉ ảnh checked:false hoặc ảnh mới cần mắt người."
+  },
+  {
+    "id": "qa-fail",
+    "title": "QA FAIL lặp lại",
+    "head": true,
+    "regex": "\\bFAIL\\b",
+    "fix": "Đọc nguyên nhân chung của các FAIL: nếu là lệch spec thì bắt buộc pack-from-spec --check trước local-verified; nếu spec sai thì dry-run validate ở lead-spec; nếu là lỗi chung thì thêm luật dùng chung."
+  },
+  {
+    "id": "spec-vs-validator",
+    "title": "Spec mâu thuẫn validator, bot dừng hỏi chủ dự án",
+    "regex": "BLOCKED|vi-fake-syllable|fill-answer-not-in-text",
+    "fix": "pct102-lead-spec §3: chạy validate:generator trên pack nháp trước khi spec-ready; từ thật thiếu từ điển thì thêm vào vi-syllables-extra.txt ngay ở spec."
+  },
+  {
+    "id": "model-error",
+    "title": "Bot dừng vì lỗi model hoặc provider",
+    "regex": "LlmError|invalid Responses continuation",
+    "fix": "Kiểm cấu hình model/provider của superagent; chia việc nhỏ hơn hoặc đổi máy."
+  },
+  {
+    "id": "per-lesson-rule",
+    "title": "Thêm luật hoặc bài học riêng cho một bài",
+    "regex": "Ratchet|củng cố luật|PER_KEY_RULES|bai\\d+-[a-z0-9-]+-off-spec",
+    "fix": "AGENTS.md §1a và prompt delivery bước 3: chỉ thêm luật dùng chung nhiều bài; lỗi riêng một bài sửa trong nội dung."
+  },
+  {
+    "id": "stalled",
+    "kind": "stalled",
+    "hours": 12,
+    "title": "Bot nhận việc rồi im lặng hơn 12 giờ",
+    "regex": "Nhận xử lý|On it|Đang (triển khai|kiểm tra|sửa)",
+    "fix": "Kiểm máy chạy bot (thông báo GitHub, model, đĩa); nhắc lại hoặc đổi Dev."
+  }
+]

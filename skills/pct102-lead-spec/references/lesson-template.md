@@ -2,6 +2,8 @@
 
 Issue: #<issue> · Spec by pct102-lead-spec · <YYYY-MM-DD>
 
+**Pack đã chạy thử:** `npm run validate:generator -- --grade <g> --lesson <n>` → `<dán dòng "N keys x 200 seeds, HARD 0 …">`; `npx tsc --noEmit` sạch. Dev không gõ lại pack: `node scripts/spec/pack-from-spec.mjs --write <đường dẫn spec> --lesson <n>`, rồi `--check` phải thoát 0. (Không có dòng này thì spec chưa xong.)
+
 ## 1. Bài này dạy gì
 
 - Vần / chữ: <…>
@@ -39,6 +41,16 @@ Tái dùng hay mới (generator-create Bước 1–2): <kết luận + lý do>.
 
 Nhận biết: <k> khoá · Thông hiểu: <k> · Vận dụng: <k> (cần ≥2 khoá từ Thông hiểu trở lên).
 
+### 5.5 Pack hoàn chỉnh (nguồn duy nhất của nội dung; Dev chép, không gõ lại)
+
+Khối dưới là file pack cuối cùng. Dòng mở đầu **bắt buộc** đúng dạng ` ```ts file=<đường dẫn> ` để `scripts/spec/pack-from-spec.mjs` ghi và so sánh được. Mọi bank, bài đọc, đáp án, ảnh và giải thích nằm trong khối này; các bảng ở mục 2–4 và 6 chỉ để người đọc, khi lệch với khối thì khối đúng.
+
+```ts file=lib/question-engine/generators/vietG<g>PackL<nn>.ts
+// <toàn bộ file pack, bắt đầu từ import>
+```
+
+Đăng ký (Dev thêm đúng các dòng này, không gì khác): `registry/grade<g>.ts` một dòng import và một dòng trong bảng pack; `src/scripts/lessonTags/grade<g>.ts` dòng tag `tv<g>-bai-<n>`.
+
 ## 6. Câu mẫu (đã giải lại độc lập)
 
 | # | Khoá | Câu hỏi | Đáp án | Giải lại không nhìn đáp án | Khớp |
@@ -58,8 +70,8 @@ CT-1, CT-2, … (từ `.muga/lessons/INDEX.md`)
 
 ## 9. Xong khi
 
-- [ ] Đủ các khoá ở mục 5, mỗi bank ≥10 item, nội dung đúng mục 2–4.
-- [ ] `npm run validate:generator -- --lesson <n>` thoát 0 (dán output vào PR).
+- [ ] `node scripts/spec/pack-from-spec.mjs --check <spec> --lesson <n>` thoát 0 (file pack giống hệt khối 5.5).
+- [ ] `npm run validate:generator -- --grade <g> --lesson <n>` thoát 0 (dán output vào PR).
 - [ ] `npx tsc --noEmit` sạch.
 - [ ] Tag `tv1-bai-<n>` trong `src/scripts/lessonTags/grade1.ts` (bài ôn: thêm tag các bài được ôn).
 - [ ] PR in 10 câu mẫu sinh từ code (không chép mục 6) để so với mục 6.
