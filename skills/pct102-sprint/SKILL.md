@@ -22,17 +22,19 @@ One sprint: `inception` → `daily` each day → `release` → `review` → `ret
 ## daily
 
 1. `node ${AI_SKILLS_HOME:-$HOME/ai-skills}/skills/pct102-sprint/scripts/sprint.mjs status` (on Monday or after a break: `--since 72`).
-2. If `devBranchExists` is false, say so first and propose nothing that needs it. The JSON also carries `parents` (progress of every parent issue: subtasks `verified`, `local-verified`, `ready`) and `recurring` (repeated-problem patterns, below).
-3. Reply in four short blocks:
+2. If `devBranchExists` is false, say so first and propose nothing that needs it. The JSON also carries `awaiting` (questions agents wait on), `parents` (progress of every parent issue: subtasks `verified`, `local-verified`, `ready`) and `recurring` (repeated-problem patterns, below).
+3. Reply in five short blocks, always starting with the questions:
+   - **Trả lời trước** (`awaiting`, oldest first): agents that stopped until the owner answers. Nothing else moves these tasks, so this block comes before everything, whatever the priority of the rest, and is never cut to fit the day. Open `details` and the spec it names, then give per issue: how long it has waited, the question in one line, the options, and **the answer you recommend with its reason**. Put questions with the same cause in one group with one answer. `labelled` false means the script only guessed from the last comment: check that it is a real question, and add the label when it is. `answered` true with the label still on after an hour means the agent did not pick the answer up: say so, and check that machine instead of answering again. If `awaiting` is empty, say so in one line.
    - **Since yesterday**: closed issues, merged PRs (say which merged into a parent branch, not dev).
    - **Sprint**: version, done/total, days left, on track or not (done share against elapsed share).
    - **Today**: numbered proposals grouped by `next`, at most what fits one day.
    - **Needs you**: `owner-decision` items and new issues without a milestone. Then **Lặp lại**: every entry of `recurring` with `crossed` true and `alreadyReported` false (the same trouble in 5 or more issues of this sprint). For each: the count, 3 example issue numbers, and the proposed fix from `fix` (a rule, spec, skill or prompt change), so the owner decides now and not at the retro. After reporting run `sprint.mjs recurring --mark <id>[,<id>]` so it is not repeated; a pattern whose count grows by 5 or more after that is reported again. The counts come from keyword matching on comments: say they are approximate.
-4. Wait. Run only the numbers the user approves.
+4. Wait. Run only the numbers the user approves, the answers first. Ask for the answers as one list the user can settle in one reply ("1a, 2b, còn lại theo đề xuất").
 5. Afterwards: `SPRINT_PROJECT=<owner>/<number> node .../sprint.mjs board --apply` and report what changed, including any view moved to the current sprint.
 
 | `next` | How to run it |
 |---|---|
+| `answer` | Post the approved answer on the issue as `@<asker> <the decision, in full>. Tiếp tục làm giúp anh nhé.`: the mention is what wakes the agent. Do not remove `awaiting-answer` yourself: the agent's host removes it when the answer arrives, so a label that stays shows an answer nobody received. An issue whose agent is not dsh-superagent has no host: remove it there after answering. |
 | `close` | Show the verdict link. Close only the issues the user approves. **Closing a parent closes its subtasks:** when the owner approves closing a parent that is `verified`, close each open subtask too (`gh issue close <n> --reason completed --comment "Đóng cùng issue cha #<parent> (100% subtask done)."`) and comment on the parent "100% subtask done nên close". A parent is closed only when `parents[].verified + closed` equals `total`, or the parent itself carries `verified` after the parent QA of AGENTS.md §1c. |
 | `qa-verify` | First check the code is really on the branch the env deploys (the project's script for that, if its `AGENTS.md` names one); not there means propose the merge instead. Then `pct102-qa-verify` for one, `pct102-qa-lead-verify` for the queue. **When the project has parents (AGENTS.md §1c) QA is asked on the PARENT issue, never on a subtask:** propose "Dev: @x , QA: @y" plus a `qaverify` comment on the parent, after the parent PR is merged and the owner ran `lessons:tag`. |
 | `fix` | `pct102-dev-fix` for one, `pct102-dev-lead-fix` for `auto-fix` ones |
