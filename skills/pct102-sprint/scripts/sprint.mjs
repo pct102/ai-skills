@@ -79,8 +79,37 @@ export const verdict = (comments) => {
   return null
 }
 
-const nextAction = (labels, v, reopened) => {
+// ---- questions: an agent stopped until a person answers. The label `awaiting-answer` marks them (dsh-superagent sets and
+// removes it); a question that ends the thread without the label is listed too, so one that was never labelled is not lost.
+// `answered` with the label still on: the owner replied and the agent has not picked it up.
+const AWAITING = 'awaiting-answer'
+const plain = (body) => body.replace(/<!--[\s\S]*?-->/g, '').replace(/^This is by an automated agent, not a human\.?/i, '').trim()
+export const questionOf = (issue, owner, now = Date.now()) => {
+  const labelled = issue.labels.some((l) => l.name === AWAITING)
+  const byOwner = (c) => (c.author?.login ?? '') === owner
+  // A short message with a question anywhere in it asks (agents ask in one); a long report only when it ends with one.
+  const asks = (c) => { const t = plain(c.body); return /^\W*BLOCKED\b/im.test(t.slice(0, 300)) || /\?\W*$/.test(t) || (t.length < 600 && /\?(\s|$)/.test(t)) }
+  const cs = issue.comments, last = cs.at(-1)
+  const answered = !!last && byOwner(last)
+  if (!labelled && (!last || answered || !asks(last) || issue.labels.some((l) => l.name === 'verified'))) return null
+  // The run of agent comments the question belongs to: after the owner's previous reply.
+  let end = cs.length
+  while (end > 0 && byOwner(cs[end - 1])) end--
+  let start = end
+  while (start > 0 && !byOwner(cs[start - 1])) start--
+  const run = cs.slice(start, end), first = run.find(asks) ?? run.at(-1), short = run.findLast(asks) ?? run.at(-1)
+  const hours = (at) => Math.round((now - Date.parse(at)) / 360e3) / 10
+  return {
+    number: issue.number, title: issue.title, labelled, answered,
+    asker: short?.author?.login ?? null, question: short ? plain(short.body).slice(0, 600) : null,
+    details: first?.url ?? null, waitingHours: first ? hours(first.createdAt) : null,
+    ...(answered ? { answeredHoursAgo: hours(cs[end].createdAt) } : {}),
+  }
+}
+
+const nextAction = (labels, v, reopened, question) => {
   const has = (l) => labels.includes(l)
+  if (question) return question.answered ? 'in-progress' : 'answer'
   if (has('needs-human') || has('needs-info')) return 'owner-decision'
   // A running re-test, or a reopened issue not verified again, outranks any older verdict.
   if (has('in-verify') || (reopened && !has('verified'))) return has('needs-fix') ? 'fix' : 'qa-verify'
@@ -102,13 +131,23 @@ if (cmd === 'status') {
   const milestones = openSprints()
   const m = milestones[0]
   const issues = m ? json('issue', 'list', '--milestone', m.title, '--state', 'all', '-L', '500', '--json', 'number,title,state,stateReason,labels,comments,closedAt') : []
+  const owner = repo.split('/')[0]
+  // Labelled issues of the whole repository, also outside the sprint, and the unlabelled questions of the sprint and of
+  // every open issue that moved in the last 30 days: work also runs on issues without a milestone.
+  const recent = json('issue', 'list', '--state', 'open', '--search', `updated:>=${new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)} comments:>0 no:milestone`, '-L', '200', '--json', 'number,title,state,labels,comments')
+  const asked = json('issue', 'list', '--label', AWAITING, '--state', 'open', '-L', '200', '--json', 'number,title,labels,comments')
+  const known = new Set(asked.map((x) => x.number))
+  const awaiting = [...asked, ...[...issues, ...recent].filter((x) => x.state === 'OPEN' && !known.has(x.number))]
+    .map((x) => questionOf(x, owner)).filter(Boolean).sort((a, b) => a.answered - b.answered || b.waitingHours - a.waitingHours)
+  const questions = new Map(awaiting.map((q) => [q.number, q]))
   const open = issues.filter((x) => x.state === 'OPEN').map((x) => {
     const labels = x.labels.map((l) => l.name), v = verdict(x.comments)
-    return { number: x.number, title: x.title, labels, verdict: v, next: nextAction(labels, v, x.stateReason === 'REOPENED') }
+    return { number: x.number, title: x.title, labels, verdict: v, next: nextAction(labels, v, x.stateReason === 'REOPENED', questions.get(x.number)) }
   })
   const branches = gh('api', `repos/${repo}/branches?per_page=100`, '--paginate', '--jq', '.[].name').split('\n')
   console.log(JSON.stringify({
     repo, now: new Date().toISOString(), since,
+    awaiting,
     devBranchExists: branches.includes(process.env.PR_BASE || 'dev'),
     sprint: m ? { version: m.title, due: m.due_on, goal: m.description, done: issues.length - open.length, total: issues.length } : null,
     upcoming: milestones.slice(1).map((x) => ({ version: x.title, due: x.due_on, open: x.open_issues, goal: x.description })),
@@ -116,7 +155,7 @@ if (cmd === 'status') {
     mergedSince: json('pr', 'list', '--state', 'merged', '--search', `merged:>=${since}`, '-L', '200', '--json', 'number,title,baseRefName'),
     newSince: json('issue', 'list', '--state', 'open', '--search', `created:>=${since} no:milestone`, '-L', '200', '--json', 'number,title,labels'),
     parents: m ? parentsOf(m) : [],
-    recurring: m ? recurringOf(issues, m.title, repo.split('/')[0]) : [],
+    recurring: m ? recurringOf(issues, m.title, owner) : [],
     open,
   }, null, 1))
 } else if (cmd === 'recurring') {
