@@ -107,6 +107,19 @@ export const questionOf = (issue, owner, now = Date.now()) => {
   }
 }
 
+// ---- Dev evidence: open issues handed in (a label says so, or a PR naming them merged) without the evidence comment or label.
+// The rule is the project's own scripts/qa/dev-done.mjs on origin/dev; a project without it gets [].
+const missingEvidenceOf = async (issues, merged) => {
+  let rule
+  try {
+    const src = execFileSync('git', ['show', 'origin/dev:scripts/qa/dev-done.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    rule = await import(`data:text/javascript,${encodeURIComponent(src)}`)
+  } catch { return [] }
+  const inPr = new Set(merged.filter((p) => !/^(spec|docs)\b/.test(p.title)).flatMap((p) => [...p.title.matchAll(/#(\d+)/g)].map((m) => Number(m[1]))))
+  return issues.filter((x) => x.state === 'OPEN' && (inPr.has(x.number) || x.labels.some((l) => ['local-verified', 'ready-for-test', 'in-verify'].includes(l.name))))
+    .map((x) => ({ number: x.number, title: x.title, missing: rule.missingOf(x) })).filter((x) => x.missing.length)
+}
+
 const nextAction = (labels, v, reopened, question) => {
   const has = (l) => labels.includes(l)
   if (question) return question.answered ? 'in-progress' : 'answer'
@@ -114,8 +127,10 @@ const nextAction = (labels, v, reopened, question) => {
   // A running re-test, or a reopened issue not verified again, outranks any older verdict.
   if (has('in-verify') || (reopened && !has('verified'))) return has('needs-fix') ? 'fix' : 'qa-verify'
   if (has('needs-fix') || v === 'FAIL') return 'fix'
-  if (has('verified') || (v === 'PASS' && !has('local-verified'))) return 'close'
-  if (has('local-verified')) return 'merge-to-dev'
+  // `local-verified` alone is a subtask waiting for its parent; with `ready-for-test` it is a standalone issue QA tests itself.
+  const subtask = has('local-verified') && !has('ready-for-test')
+  if (has('verified') || (v === 'PASS' && !subtask)) return 'close'
+  if (subtask) return 'merge-to-dev'
   if (has('ready-for-test') || has('in-verify')) return 'qa-verify'
   if (has('in-progress')) return 'in-progress'
   if (has('spec-ready')) return 'implement'
@@ -144,6 +159,7 @@ if (cmd === 'status') {
     const labels = x.labels.map((l) => l.name), v = verdict(x.comments)
     return { number: x.number, title: x.title, labels, verdict: v, next: nextAction(labels, v, x.stateReason === 'REOPENED', questions.get(x.number)) }
   })
+  const mergedSince = json('pr', 'list', '--state', 'merged', '--search', `merged:>=${since}`, '-L', '200', '--json', 'number,title,baseRefName')
   const branches = gh('api', `repos/${repo}/branches?per_page=100`, '--paginate', '--jq', '.[].name').split('\n')
   console.log(JSON.stringify({
     repo, now: new Date().toISOString(), since,
@@ -152,7 +168,8 @@ if (cmd === 'status') {
     sprint: m ? { version: m.title, due: m.due_on, goal: m.description, done: issues.length - open.length, total: issues.length } : null,
     upcoming: milestones.slice(1).map((x) => ({ version: x.title, due: x.due_on, open: x.open_issues, goal: x.description })),
     closedSince: json('issue', 'list', '--state', 'closed', '--search', `closed:>=${since}`, '-L', '200', '--json', 'number,title,milestone'),
-    mergedSince: json('pr', 'list', '--state', 'merged', '--search', `merged:>=${since}`, '-L', '200', '--json', 'number,title,baseRefName'),
+    mergedSince,
+    missingEvidence: await missingEvidenceOf(issues, mergedSince),
     newSince: json('issue', 'list', '--state', 'open', '--search', `created:>=${since} no:milestone`, '-L', '200', '--json', 'number,title,labels'),
     parents: m ? parentsOf(m) : [],
     recurring: m ? recurringOf(issues, m.title, owner) : [],
@@ -184,8 +201,9 @@ if (cmd === 'status') {
     if (it.isArchived || !c?.number || c.repository.nameWithOwner !== repo) continue
     const l = c.labels.nodes.map((x) => x.name)
     const want = c.state === 'CLOSED' ? 'Done'
-      : l.some((x) => ['in-progress', 'local-verified', 'needs-fix'].includes(x)) ? 'In Progress'
+      : l.some((x) => ['in-progress', 'needs-fix'].includes(x)) ? 'In Progress'
       : l.some((x) => ['ready-for-test', 'in-verify', 'verified'].includes(x)) ? 'Ready for Test'
+      : l.includes('local-verified') ? 'In Progress'
       // No label says where it is: only Backlog <-> Todo follows the milestone, any other choice stays the owner's.
       : !has('Backlog') ? null
       : c.milestone && (!it.s || it.s.name === 'Backlog') ? 'Todo'
