@@ -68,7 +68,7 @@ The board's `Status` is the source; `board --apply` copies it to GitHub's issue 
 
 ## release
 
-Asking for a release (`release`, or approving it in `daily`) is the approval for steps 1-7: run them all without asking again.
+Asking for a release (`release`, or approving it in `daily`) is the approval for steps 1-8: run them all without asking again.
 Stop and ask only when a gate answer is no, CI fails, the PR cannot be merged cleanly, branch protection wants a review, or the project's release policy requires a decision. Never bypass a check. When resuming, skip the steps already done.
 
 1. Gate, answered with evidence: CI green on dev? No open `priority:high` in the sprint? At least 80% of issues closed?
@@ -77,6 +77,7 @@ Stop and ask only when a gate answer is no, CI fails, the PR cannot be merged cl
 4. PR `chore(release): vX.Y.Z` into dev. If the project's CI compares `package.json` with the newest tag, that PR fails before the tag exists: say so.
 5. Wait for CI to pass, then merge the PR. Check it contains only the release files.
 6. Tag the merge commit, push the tag, wait for its CI, `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md`, close the milestone.
-7. Check the dev deploy succeeded and shows the new version (say so if you cannot), run `board --apply` (it also moves the board's current-sprint view to the next milestone), then report once. When `SPRINT_PROJECT` is unset, find it with `gh project list --owner <owner>`; if more than one project could be it, ask.
+7. Check the dev deploy succeeded and shows the new version (say so if you cannot), run `board --apply` (it also moves the board's current-sprint view to the next milestone). When `SPRINT_PROJECT` is unset, find it with `gh project list --owner <owner>`; if more than one project could be it, ask.
+8. Clean up: `node <this skill>/scripts/clean-worktrees.mjs --apply`, in the project's checkout. It removes the worktrees agents left for closed issues whose code is merged, never with `--force`, and keeps the branches. Then report once, with how many were removed and every `kept` or `failed` one with its reason; do not remove those by hand without asking.
 
 Merging dev into main (production) is a separate approval, never part of this command.
