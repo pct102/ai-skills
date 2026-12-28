@@ -283,9 +283,17 @@ else
 fi
 case "$(claude --help 2>/dev/null || true)" in *--output-format*) claude_json=1 ;; esac
 
+# Token ledger line for one Claude call (tools/sdlc-tokens.mjs --report). Without JSON output there is no usage to read.
+claude_tokens() {   # <actor> <step> <phase> <outcome> <rc> <seconds> <result json>
+  [ "$claude_json" = 1 ] || return 0
+  node "$AI_SKILLS_HOME/tools/sdlc-tokens.mjs" --log --source claude --feature "$feat" --actor "$1" --step "$2" --phase "$3" --outcome "$4" \
+    --rc "$5" --ms "$(($6 * 1000))" --model "${leader_model:-}" --file "$7" 2>/dev/null || true
+}
+
 claude_run() {   # <prompt>; sets claude_stop, claude_wait, claude_why
   claude_run_n=$((claude_run_n + 1))
-  local n=$claude_run_n rc=0 t0=$SECONDS json err stop_line json_args=()
+  local n=$claude_run_n rc=0 t0=$SECONDS json err stop_line json_args=() phase0
+  phase0=$(phase_of); phase0=${phase0:-spec}   # the phase the call started in; no status.json yet = the leader is writing the spec
   mkdir -p "$CLAUDE_DIR"
   json=$CLAUDE_DIR/leader-$n.json; err=$CLAUDE_DIR/leader-$n.err
   [ "$claude_json" = 1 ] && json_args=(--output-format json)
@@ -299,6 +307,8 @@ claude_run() {   # <prompt>; sets claude_stop, claude_wait, claude_why
        claude_why="the result could not be read (rc=$rc); see $json" ;;
   esac
   case "$claude_wait" in ''|*[!0-9]*) claude_wait=0 ;; esac
+  local outcome=error; [ "$claude_stop" = done ] && outcome=ok; [ "$claude_stop" = limit ] && outcome=limited
+  claude_tokens leader "from $phase0" "$phase0" "$outcome" "$rc" "$((SECONDS - t0))" "$json"
   node "$AI_SKILLS_HOME/tools/sdlc-trace.mjs" --feature "$feat" --log --from leader --to leader --kind note \
     --rc "$rc" --note "leader call $n ended $claude_stop after $((SECONDS - t0))s: $claude_why" 2>/dev/null || true
   echo "autopilot: leader call $n ended '$claude_stop' after $((SECONDS - t0))s — $claude_why"
@@ -480,13 +490,21 @@ elif [ "$phase" != accepted ]; then
   echo "autopilot: diagrams pass skipped: the feature's phase is '${phase:-unknown}', not 'accepted', and unproven work is not drawn. Once it is accepted: $manual_cmd"
 else
   echo "drawing the architecture and workflow diagrams..."
-  claude -p "/feature-diagrams feature name: $feat" --dangerously-skip-permissions ${leader_args[@]+"${leader_args[@]}"} || true
+  if [ "$claude_json" = 1 ]; then
+    mkdir -p "$CLAUDE_DIR"; diagrams_rc=0; diagrams_t0=$SECONDS
+    claude -p "/feature-diagrams feature name: $feat" --dangerously-skip-permissions ${leader_args[@]+"${leader_args[@]}"} --output-format json >"$CLAUDE_DIR/diagrams.json" || diagrams_rc=$?
+    leader_said "$CLAUDE_DIR/diagrams.json"; echo
+    claude_tokens diagrams diagrams accepted "$([ "$diagrams_rc" = 0 ] && echo ok || echo error)" "$diagrams_rc" "$((SECONDS - diagrams_t0))" "$CLAUDE_DIR/diagrams.json"
+  else
+    claude -p "/feature-diagrams feature name: $feat" --dangerously-skip-permissions ${leader_args[@]+"${leader_args[@]}"} || true
+  fi
   diagrams_missing && echo "autopilot: the diagrams pass ended but architecture.html and/or workflow.html are still missing. Try again with: $manual_cmd"
 fi
 node "$AI_SKILLS_HOME/tools/sdlc-diagrams.mjs" --feature "$feat" || true
 hub=".sdlc/features/$feat/diagrams/index.html"
 [ -f "$hub" ] || hub=".sdlc/features/$feat/trace.html"
 echo "diagrams: $hub"
+node "$AI_SKILLS_HOME/tools/sdlc-tokens.mjs" --line --feature "$feat" 2>/dev/null || true   # all runs of this feature so far
 open_file "$hub"
 if [ $(( ${#win_ids[@]} + ${#win_pidfiles[@]} )) -gt 0 ]; then
   if [ "$(phase_of)" != accepted ]; then

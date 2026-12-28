@@ -148,7 +148,7 @@ function agent(cwd, prompt, logName, label, { lane = '', min = num('AGENT_TIMEOU
   say(`${label}   ${what} started · max ${min}m · models: ${chain.length ? chain.join(' → ') + ' (next one when a model hits its limit)' : "opencode's own default"}`)
   return new Promise((resolve) => {
     lane = lane && `${lane}_${RUN}`
-    const child = spawn('sh', ['-c', `${cmdline} "$SDLC_PROMPT"`], { cwd, env: { ...process.env, SDLC_PROMPT: prompt, OC_LANE: lane }, stdio: ['ignore', log, log], detached: true })
+    const child = spawn('sh', ['-c', `${cmdline} "$SDLC_PROMPT"`], { cwd, env: { ...process.env, SDLC_PROMPT: prompt, OC_LANE: lane, SDLC_TASK: logName }, stdio: ['ignore', log, log], detached: true })
     let timedOut = false
     const group = (sig) => { try { process.kill(-child.pid, sig) } catch {} }
     const to = setTimeout(() => { timedOut = true; group('SIGTERM'); setTimeout(() => group('SIGKILL'), 5000) }, min * 60000)
@@ -549,10 +549,12 @@ if (!['check', 'fix', 'verify', 'review', 'merge'].includes(cmd)) die(3, 'usage:
 if (cmd === 'merge') { if (!/^\d+$/.test(arg || '')) die(3, 'merge <pr number>'); process.exit((await merge(repo(), +arg, 0)) ? 0 : 1) }
 
 // one run of the loop per project at a time (a long stage must not overlap the next trigger)
+const startedAt = new Date().toISOString()
 const lock = join(dailyDir, 'lock'), alive = (p) => { try { process.kill(p, 0); return true } catch { return false } }
 if (existsSync(lock) && alive(+readFileSync(lock, 'utf8'))) die(0, `another stage is running (pid ${readFileSync(lock, 'utf8')}), skipped`)
 writeFileSync(lock, String(process.pid))
 try { await ({ check, fix, verify, review })[cmd]() } catch (e) { errors++; say(`stopped: ${e.message}`) } finally { rmSync(lock, { force: true }) }
+say(run('node', [join(HERE, 'sdlc-tokens.mjs'), '--line', '--feature', 'daily', '--since', startedAt]).stdout.trim() || 'tokens: ledger not readable')
 const report = join(dailyDir, `${cmd}-${day}-${new Date().toTimeString().slice(0, 5).replace(':', '')}.md`)
 writeFileSync(report, [`# ${basename(ROOT)} · ${cmd} · ${day}`, '', errors ? `**${errors} error(s) in this run.**` : 'No errors in this run.', '', '## Log', ...lines, '', '## Issues', ...(cards.length ? cards : ['(none)']), ''].join('\n'))
 console.log(`report: ${report}`)

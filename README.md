@@ -177,6 +177,14 @@ agent that reads only the skills can talk itself into believing a feature is fin
 | `.sdlc/features/<f>/status.json` | the phase, the repair count, gate approvals | a self-reported status |
 | `.sdlc/features/<f>/evidence.json` | the recorded check results | a claim that checks passed |
 
+Token use is recorded per agent call in `.sdlc/tokens/ledger.jsonl` (leader, builder, QA, diagrams, and the agents of the
+daily loop; failed model attempts too). Run it in the project:
+
+```bash
+node $AI_SKILLS_HOME/tools/sdlc-tokens.mjs --days 30            # by role, phase, step, model, feature
+node $AI_SKILLS_HOME/tools/sdlc-tokens.mjs --feature <f> --json # one feature, for a before/after comparison
+```
+
 `evidence.md` is written for a human. It is never evidence on its own.
 
 ```bash

@@ -77,7 +77,8 @@ case "$*" in
         printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"You have hit your session limit \\u00b7 resets %s"}\n' "$(date '+%I:%M%p')"
         exit 1 ;;
     esac
-    printf '{"type":"result","is_error":false,"result":"%s"}\n' "${LEADER_SAYS:-ok}" ;;
+    printf '{"type":"result","is_error":false,"result":"%s","num_turns":2,"usage":{"input_tokens":7,"output_tokens":3}}\n' "${LEADER_SAYS:-ok}" ;;
+  *) echo '{"type":"result","is_error":false,"result":"drew them","num_turns":1,"usage":{"input_tokens":5,"output_tokens":1}}' ;;
 esac
 FAKE
 # pretend to be macOS on request, and record the Terminal windows autopilot would open.
@@ -150,6 +151,9 @@ check "…and it says why, with the phase and the command to run later" "1 1" "$
 run c PHASE=accepted bash "$AP" --no-diagrams "Make a thing"
 check "--no-diagrams: no diagrams pass" "0" "$(diagram_calls c)"
 check "…and it says it was switched off" "1" "$(grep -c 'diagrams pass skipped (--no-diagrams)' $T/c/out.log)"
+ledger=$T/a/.sdlc/tokens/ledger.jsonl; [ -f "$ledger" ] || ledger=$(find "$T/a" -name ledger.jsonl | head -1)
+check "the leader and the diagrams pass are in the token ledger" "1 1" "$(grep '"actor":"leader"' "$ledger" | grep '"phase":"spec"' | grep -c '"in":7') $(grep '"actor":"diagrams"' "$ledger" | grep -c '"in":5')"
+check "…the run ends with their total, and what the diagrams pass said is still shown" "1 1" "$(grep -c '^tokens: 16 in 2 call' $T/a/out.log) $(grep -c 'drew them' $T/a/out.log)"
 check "a diagrams pass that draws nothing is reported" "1" "$(grep -c 'the diagrams pass ended but architecture.html and/or workflow.html are still missing' $T/a/out.log)"
 
 mkdir -p "$T/d/.sdlc/features/make-a-thing/diagrams"

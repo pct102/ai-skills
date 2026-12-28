@@ -112,11 +112,16 @@ raw=$dir/$role-$n.jsonl
 trace_log() { node "$(dirname "$0")/sdlc-trace.mjs" --feature "$feature" --log "$@" 2>/dev/null || true; }
 trace_log --from leader --to "$actor" --kind prompt --file "$prompt" --note "[$model] $(head -c 60 "$prompt" | tr '\n' ' ')"
 t0=$SECONDS   # bash builtin: the kill handler must not depend on an external command like `date`
+# One ledger line per model attempt (sdlc-tokens.mjs --report). An attempt that failed spent its tokens too, so log it before $raw is emptied.
+token_log() {   # <outcome> <rc>
+  node "$(dirname "$0")/sdlc-tokens.mjs" --log --source opencode --file "$raw" --feature "$feature" --actor "$actor" --model "$model" \
+    --step "${SDLC_TASK:-$prompt}" --outcome "$1" --rc "$2" --ms $(( (SECONDS - ta) * 1000 )) 2>/dev/null || true
+}
 
 # If we are killed (tool timeout, Ctrl-C) leave a record instead of a prompt with no reply.
 on_kill() {
   lease_release 2>/dev/null
-  [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null
+  [ -n "${pid:-}" ] && { kill "$pid" 2>/dev/null; token_log killed 143; }
   trace_log --from "$actor" --to leader --kind reply --rc 143 --ms $(( (SECONDS - t0) * 1000 )) \
     --note "oc-agent killed before opencode replied; see $raw"
   echo 143 > "$dir/$role-$n.done"
@@ -172,7 +177,7 @@ while :; do
     [ "$any" = 1 ] && { sleep 5; continue; }   # every usable model is busy with another call: wait for a slot
     break
   fi
-  tried=1; echo "$model" > "$dir/$role.model"   # which model is running now (sdlc-daily shows it)
+  tried=1; ta=$SECONDS; echo "$model" > "$dir/$role.model"   # which model is running now (sdlc-daily shows it)
   args=(run -m "$model" --format json --title "$feature/$actor")
   [ "$oc_auto" = 1 ] && args+=(--auto)
   [ -n "${OC_ATTACH:-}" ] && args+=("$(oc_attach_flag)" "$OC_ATTACH")
@@ -202,7 +207,7 @@ rm -f "$dir/$role-$n.timedout" "$dir/$role-$n.stalled" "$dir/$role-$n.limited" "
     if [ "$stall" -gt 0 ] && [ "$idle" -ge "$stall" ]; then : > "$dir/$role-$n.stalled"; kill "$pid" 2>/dev/null; break; fi
   done ) &
 wd=$!
-wait "$pid"; rc=$?
+wait "$pid"; rc=$?; pid=""
 kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
   lease_release
   if [ -f "$dir/$role-$n.silent" ]; then
@@ -210,6 +215,7 @@ kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
     echo "$model $(date +%s) ${OC_SILENT_HOURS:-0.5}" >> "$exhausted_file"
     echo "[$actor] $model gave no output for ${OC_FIRST_STALL:-180}s, trying the next model in the chain" >&2
     trace_log --from "$actor" --to leader --kind note --note "$model silent; falling back" || true
+    token_log silent "$rc"
     : > "$raw"; continue
   fi
   # opencode exits 0 after retrying a 429 for ~75 s and leaves only an error event, so rc alone proves nothing: a call
@@ -219,6 +225,7 @@ kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
     echo "$model $(date +%s) $(limit_hours)" >> "$exhausted_file"
     echo "[$actor] $model hit its usage limit, trying the next model in the chain" >&2
     trace_log --from "$actor" --to leader --kind note --note "$model hit its usage limit; falling back" || true
+    token_log limited "$rc"
     : > "$raw"; continue
   fi
   break
@@ -234,6 +241,7 @@ if [ -f "$dir/$role-$n.timedout" ]; then rc=124; rm -f "$dir/$role-$n.timedout";
 # 125: opencode wrote nothing new for OC_STALL seconds, so it is probably hung (a stuck test run, a loop).
 # The leader should look at the tail of the .jsonl and re-plan rather than wait out the full timeout.
 if [ -f "$dir/$role-$n.stalled" ]; then rc=125; rm -f "$dir/$role-$n.stalled"; fi
+case "$rc" in 0) token_log ok 0 ;; 124) token_log timeout 124 ;; 125) token_log stalled 125 ;; 137|143) token_log killed "$rc" ;; *) token_log error "$rc" ;; esac
 set -e
 
 # Persist the session id and extract the assistant text from the JSON event stream.
