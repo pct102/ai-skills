@@ -15,6 +15,7 @@ From the project root, with `QA_ENV_URL` (and optionally `QA_URLS`, `MAX_NEW_ISS
 
 1. **Preview first** when unsure: `node ${AI_SKILLS_HOME}/tools/sdlc-daily.mjs check --dry-run` writes the drafts and the report, files nothing. Show the user the drafts and ask before filing.
 2. **File:** `node ${AI_SKILLS_HOME}/tools/sdlc-daily.mjs check`. Filing is outward-facing: the user's request to run this skill is the permission; a dry run is the way to ask first.
+   With `QA_CHECK_PLAY_CMD` set, a full run also plays what a crawl cannot reach (for example one question of every kind in a quiz app) and files what is certainly broken; `--play` runs only that, `--no-play` leaves it out.
 3. **Read the report** it prints (`.sdlc/daily/check-<date>-<time>.md`) and give the user the summary: issues created (links), how many problems each holds, which pages were covered, issues skipped because one was already open, and any issue whose **images attached is 0** (the upload failed: say so, do not call it complete).
 
 ## How issues are formed
@@ -23,4 +24,4 @@ One issue per **area**: runtime errors, color/contrast/dark mode, layout/respons
 
 ## Limits and boundaries
 
-Black-box and safe mode (GET only, only the host in `QA_ENV_URL`). Uses `gh image` for screenshots, which signs in with the user's browser GitHub session: say so once per session. The crawl misses unlinked pages (list them in `QA_URLS`) and pages behind login. Never edit the app, never touch issues without the `ui-qa` label. If the report shows false positives, tell the user; do not file by hand to "fix" it.
+Black-box and safe mode (GET only, only the host in `QA_ENV_URL`); the one exception is `QA_CHECK_PLAY_CMD`, which answers questions as a test user and must restore that user itself. Uses `gh image` for screenshots, which signs in with the user's browser GitHub session: say so once per session. The crawl misses unlinked pages (list them in `QA_URLS`) and pages behind login. Never edit the app, never touch issues without the `ui-qa` label. If the report shows false positives, tell the user; do not file by hand to "fix" it.

@@ -2,6 +2,7 @@
 // The QA loop for one project, run by hand like autopilot: each stage works through its queue, then stops and writes a report.
 // Run from the project root (the project's .sdlc/autopilot.env is read).
 //   sdlc-daily.mjs check [--dry-run]   ui-qa over QA_ENV_URL (+ QA_URLS): files NEW issues (labels ui-qa, auto-fix), with screenshots
+//                      [--play | --no-play]   only / without the project's QA_CHECK_PLAY_CMD (plays what a crawl cannot reach, such as a quiz)
 //   sdlc-daily.mjs review [issue] open UNLABELED issues a person filed by hand (no ui-qa label): pct102-qa-review reproduces them, adds steps/expected/pages,
 //                                 retitles, labels qa-reviewed + auto-fix (or needs-info), so fix picks them up
 //   sdlc-daily.mjs fix [--no-verify]  open auto-fix issues, oldest first, ONE AT A TIME: pct102-dev-fix (PR into PR_BASE) -> merge gate (an agent
@@ -225,8 +226,11 @@ function check() {
   const origin = new URL(env).origin, cap = num('MAX_NEW_ISSUES', 15), out = join(ROOT, '.sdlc', 'qa-check', day)
   const seeds = list('QA_URLS').flatMap((u) => ['--seed', new URL(u, origin).href])
   const flag = (n) => { const k = process.argv.indexOf(`--${n}`); return k < 0 ? '' : process.argv[k + 1] || '' }, only = flag('profile').split(',').filter(Boolean) // --profile student1,student3 [--paths "/vi/vietnamese /vi/learn"]: only those roles, no landing crawl
-  const jobs = only.length ? [] : [[env, '--depth', '2', '--max-pages', String(num('QA_SCOUT_MAX_PAGES', 25) + seeds.length / 2), ...seeds, ...imp(), ...polish()]] // one run: one set of issues, no same-title drafts
-  for (const name of list('QA_PROFILES').filter((n) => !only.length || only.includes(n))) { // roles tested logged in; each one that cannot run says why instead of silently testing the login page
+  // A crawl is GET-only and never answers a quiz: QA_CHECK_PLAY_CMD plays it and drafts issues in ui-qa's format. A run scoped by --profile/--paths skips it.
+  const playCmd = setting('QA_CHECK_PLAY_CMD'), playOnly = process.argv.includes('--play'), withPlay = playOnly || (!!playCmd && !only.length && !flag('paths') && !process.argv.includes('--no-play'))
+  if (playOnly && !playCmd) die(3, '--play needs QA_CHECK_PLAY_CMD in .sdlc/autopilot.env (see autopilot.env.example)')
+  const jobs = only.length || playOnly ? [] : [[env, '--depth', '2', '--max-pages', String(num('QA_SCOUT_MAX_PAGES', 25) + seeds.length / 2), ...seeds, ...imp(), ...polish()]] // one run: one set of issues, no same-title drafts
+  for (const name of playOnly ? [] : list('QA_PROFILES').filter((n) => !only.length || only.includes(n))) { // roles tested logged in; each one that cannot run says why instead of silently testing the login page
     const pf = profile(name)
     if (!pf?.base) { say(`profile ${name}: QA_PROFILE_${name.toUpperCase()}_AUTH or a URL is missing, skipped`); continue }
     const lg = freshLogin(pf); if (lg && !existsSync(pf.auth)) say(`profile ${name}: could not renew the login: ${lg}`)
@@ -237,13 +241,8 @@ function check() {
     jobs.push([pf.base + first, '--depth', String(num('QA_PROFILE_DEPTH', 2)), '--max-pages', String(Math.max(paths.length, num('QA_PROFILE_MAX_PAGES', 15))), '--expand-seeds', ...rest.flatMap((x) => ['--seed', pf.base + x]), '--auth', pf.auth, '--profile', name, ...imp(), ...polish()])
   }
   const R = repo(); for (const l of ['ui-qa', 'auto-fix']) run('gh', ['label', 'create', l, '--repo', R, '--color', 'c5def5']) // exists -> non-zero, fine
-  let filed = 0; const newIssues = []
-  jobs.forEach(([url, ...flags], i) => {
-    if (filed >= cap) return
-    const dir = join(out, String(i))
-    say(`crawling ${url} (up to ${flags[flags.indexOf('--max-pages') + 1]} pages, 8 views each; several minutes). Progress below.`)
-    const r = run('node', [join(HERE, 'ui-qa.mjs'), url, '--allow-remote', '--max-issues', String(cap), '--out', dir, ...flags], { stdio: ['ignore', 'pipe', 'inherit'] }) // inherit: show ui-qa's page-by-page progress
-    if (r.status > 1 || r.error) { errors++; return say(`ui-qa failed on ${url}: ${r.error?.message || `exit ${r.status}`}`) }
+  let filed = 0, plays = 0; const newIssues = []
+  const file = (dir) => {
     if (process.argv.includes('--dry-run')) { // show what would be filed, file nothing
       for (const d of JSON.parse(readFileSync(join(dir, 'issues.json'), 'utf8'))) { say(`draft: ${d.title} (${d.findings} problem(s), ${d.shots.length} screenshot(s))`); cards.push(`### DRAFT ${d.title}\n\n${readFileSync(join(dir, d.body), 'utf8').split('\n').map((l) => `> ${l}`).join('\n')}\n`) }
       return
@@ -254,9 +253,27 @@ function check() {
     for (const m of out2.matchAll(/^filed: #(\d+)/gm)) { filed++; say(`new issue #${m[1]}`); newIssues.push(m[1]) }
     for (const m of out2.matchAll(/^already filed: #(\d+)/gm)) say(`#${m[1]} already open: new findings (if any) added as a comment`)
     for (const m of out2.matchAll(/^ +#(\d+): nothing new/gm)) say(`#${m[1]}: nothing new`)
+  }
+  jobs.forEach(([url, ...flags], i) => {
+    if (filed >= cap) return
+    const dir = join(out, String(i))
+    say(`crawling ${url} (up to ${flags[flags.indexOf('--max-pages') + 1]} pages, 8 views each; several minutes). Progress below.`)
+    const r = run('node', [join(HERE, 'ui-qa.mjs'), url, '--allow-remote', '--max-issues', String(cap), '--out', dir, ...flags], { stdio: ['ignore', 'pipe', 'inherit'] }) // inherit: show ui-qa's page-by-page progress
+    if (r.status > 1 || r.error) { errors++; return say(`ui-qa failed on ${url}: ${r.error?.message || `exit ${r.status}`}`) }
+    file(dir)
   })
+  if (withPlay && filed >= cap) say(`play: skipped, ${cap} new issues already (MAX_NEW_ISSUES)`)
+  else if (withPlay) {
+    const dir = join(out, 'play'), t = Date.now()
+    rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true }) // never file the drafts of an earlier run
+    say('playing the app with QA_CHECK_PLAY_CMD (several minutes). Progress below.')
+    const r = run('sh', ['-c', playCmd.replaceAll('{url}', origin).replaceAll('{out}', dir)], { stdio: ['ignore', 'inherit', 'inherit'], timeout: num('CHECK_PLAY_TIMEOUT_MIN', 40) * 60000, env: { ...process.env, QA_PROFILE: setting('QA_FEATURE_PROFILE') || '' } })
+    // Exit 1 = it played but not everything; the drafts it wrote are still good.
+    if (r.status > 1 || r.error || !existsSync(join(dir, 'issues.json'))) { errors++; say(`play failed: ${r.error?.message || `exit ${r.status}${existsSync(join(dir, 'issues.json')) ? '' : `, no issues.json in ${dir}`}`}`) }
+    else { plays = 1; say(`play ${r.status ? 'finished, some of it could not be played' : 'done'} (${dur((Date.now() - t) / 1000)}): ${join(dir, 'report.md')}`); file(dir) }
+  }
   for (const n of newIssues) card(R, n, { full: true })
-  say(`check done: ${jobs.length} run(s), ${filed} new issue(s)`)
+  say(`check done: ${jobs.length + plays} run(s), ${filed} new issue(s)`)
 }
 
 // One issue at a time, oldest first: fix -> merge -> wait for the deploy -> verify -> next. Every fix starts from a dev that already holds the

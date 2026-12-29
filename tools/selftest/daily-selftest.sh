@@ -153,6 +153,26 @@ touch "$GH_FX/flaky"; : > "$T/agent.log"; node "$SD" review >/dev/null 2>&1
 check "gh: one HTTP 503 is retried, the work still happens" "1" "$(grep -c 'pct102-qa-review skill on https://github.com/o/r/issues/7' "$T/agent.log")"
 check "review: ui-qa and already reviewed issues are left alone" "1" "$(wc -l < "$T/agent.log" | tr -d ' ')"
 
+# check --play: the project's own player drafts issues in ui-qa's format
+cp .sdlc/autopilot.env "$T/env.bak"
+check "check --play: without QA_CHECK_PLAY_CMD is a usage error" "3" "$(node "$SD" check --play >/dev/null 2>&1; echo $?)"
+cat > "$T/play.sh" <<'PLAY'
+echo "$1 $QA_PROFILE" >> "$PLAY_LOG"; [ "$3" = 2 ] && exit 2
+mkdir -p "$2/issues"; echo '**Affected pages:** `/vi/math/lesson`' > "$2/issues/a.md"
+echo '[{"title":"[qa-play] A","origin":"'"$1"'","priority":"high","body":"issues/a.md","findings":1,"shots":[],"problems":[{"cat":"a","title":"A","sev":"high","expected":"x","rows":[{"path":"p","ctxs":[],"detail":"d","shot":""}]}]}]' > "$2/issues.json"; exit "$3"
+PLAY
+export PLAY_LOG="$T/play.log"; : > "$PLAY_LOG"
+playenv() { cp "$T/env.bak" .sdlc/autopilot.env; printf 'QA_FEATURE_PROFILE=stu\nQA_CHECK_PLAY_CMD="sh %s/play.sh {url} {out} %s"\n' "$T" "$1" >> .sdlc/autopilot.env; }
+playenv 1; : > "$GH_LOG"; out="$(node "$SD" check --play --dry-run 2>&1)"
+check "check --play: runs only the player, on the origin, with the test role" "https://dev.example.app stu 0" "$(cat "$PLAY_LOG") $(echo "$out" | grep -c 'crawling')"
+check "check --play --dry-run: shows the draft (also when the player exits 1), files nothing" "1 0" "$(echo "$out" | grep -c 'draft: \[qa-play\] A') $(calls 'issue create')"
+node "$SD" check --play >/dev/null 2>&1; check "check --play: files the draft" "1" "$(calls 'issue create .*\[qa-play\] A')"
+playenv 2; : > "$GH_LOG"; out="$(node "$SD" check --play 2>&1)"
+check "check --play: a failed player is reported and nothing old is filed" "1 0" "$(echo "$out" | grep -c 'play failed: exit 2') $(calls 'issue create')"
+playenv 0; : > "$PLAY_LOG"; node "$SD" check --profile none --dry-run >/dev/null 2>&1
+check "check: a run scoped to a profile does not play" "0" "$(wc -l < "$PLAY_LOG" | tr -d ' ')"
+cp "$T/env.bak" .sdlc/autopilot.env
+
 # settings
 rm .sdlc/autopilot.env
 check "check: missing QA_ENV_URL is a usage error" "3" "$(node "$SD" check >/dev/null 2>&1; echo $?)"
