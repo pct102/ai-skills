@@ -120,6 +120,19 @@ const missingEvidenceOf = async (issues, merged) => {
     .map((x) => ({ number: x.number, title: x.title, missing: rule.missingOf(x) })).filter((x) => x.missing.length)
 }
 
+// ---- content specs: a spec that changes generators must carry the validator's own result line ("96 keys x 200 seeds, HARD 0").
+// Without it the Dev finds the rejected words after building the lesson and stops. The spec is the newest `.sdlc/features/<dir>`
+// the issue names, read from origin/dev; one that is not there (a subtask's spec on its task branch, a spec in a comment) is not judged.
+const SPEC_PROVEN = /keys? x \d+ seeds, HARD 0\b/
+const fromDev = (path) => { try { return execFileSync('git', ['show', `origin/dev:${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return null } }
+export const specGapOf = (issue, read = fromDev) => {
+  const texts = [issue.body ?? '', ...issue.comments.map((c) => c.body)].reverse()
+  const dir = texts.map((t) => [...t.matchAll(/\.sdlc\/features\/([\w.-]*\w)/g)].at(-1)?.[1]).find(Boolean)
+  const path = `.sdlc/features/${dir}/spec.md`, spec = dir ? read(path) : null
+  if (!spec || !spec.includes('lib/question-engine/generators/') || SPEC_PROVEN.test(spec)) return null
+  return `${path}: thiếu dòng kết quả validator "N keys x 200 seeds, HARD 0"`
+}
+
 const nextAction = (labels, v, reopened, question) => {
   const has = (l) => labels.includes(l)
   if (question) return question.answered ? 'in-progress' : 'answer'
@@ -145,7 +158,7 @@ if (cmd === 'status') {
   const since = new Date(Date.now() - hours * 3600e3).toISOString()
   const milestones = openSprints()
   const m = milestones[0]
-  const issues = m ? json('issue', 'list', '--milestone', m.title, '--state', 'all', '-L', '500', '--json', 'number,title,state,stateReason,labels,comments,closedAt') : []
+  const issues = m ? json('issue', 'list', '--milestone', m.title, '--state', 'all', '-L', '500', '--json', 'number,title,state,stateReason,labels,body,comments,closedAt') : []
   const owner = repo.split('/')[0]
   // Labelled issues of the whole repository, also outside the sprint, and the unlabelled questions of the sprint and of
   // every open issue that moved in the last 30 days: work also runs on issues without a milestone.
@@ -157,7 +170,9 @@ if (cmd === 'status') {
   const questions = new Map(awaiting.map((q) => [q.number, q]))
   const open = issues.filter((x) => x.state === 'OPEN').map((x) => {
     const labels = x.labels.map((l) => l.name), v = verdict(x.comments)
-    return { number: x.number, title: x.title, labels, verdict: v, next: nextAction(labels, v, x.stateReason === 'REOPENED', questions.get(x.number)) }
+    const next = nextAction(labels, v, x.stateReason === 'REOPENED', questions.get(x.number))
+    const specGap = next === 'implement' ? specGapOf(x) : null
+    return { number: x.number, title: x.title, labels, verdict: v, next: specGap ? 'spec' : next, ...(specGap ? { specGap } : {}) }
   })
   const mergedSince = json('pr', 'list', '--state', 'merged', '--search', `merged:>=${since}`, '-L', '200', '--json', 'number,title,baseRefName')
   const branches = gh('api', `repos/${repo}/branches?per_page=100`, '--paginate', '--jq', '.[].name').split('\n')
