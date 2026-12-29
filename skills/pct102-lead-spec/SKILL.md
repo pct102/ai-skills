@@ -27,6 +27,7 @@ The agent that implements runs on a free text-only model. It codes well when eve
 1. The issue, every comment, and the issues it links or is blocked by: `gh issue view <n> --repo <repo> --comments`.
 2. The repo's rules: `AGENTS.md`, `.muga/lessons/INDEX.md`. Grep the lessons for words from the issue (`grep -i "fill\|ảnh\|distractor" .muga/lessons/*.md`) and copy every relevant ID into the spec.
 3. For a lesson: `docs/VIETNAMESE-G1-ACTIVITY-PACK.md` (key list §1, bank size §2, fill rules §3a/§3b, reference files §10), the lesson's notes in `docs/lessonData/grade1/vietnamese-TAP1-NOTES.md` or `TAP2-NOTES.md`, and the textbook PDF pages for that lesson (use `markitdown`; read only, never copy text, D-V6).
+   **English lesson (MUGA):** the source is the Global Success textbooks, never the Unit title alone. Follow `docs/lessonData/SGK-ENGLISH.md` (`git show origin/dev:docs/lessonData/SGK-ENGLISH.md`): download the book from the private release `sgk-english`, render the Unit's pages to images and look at them (scans with no text layer, so `markitdown` returns nothing), and name the file and pages read in the spec's source line. A book listed there as missing or damaged: ask the owner and stop.
 4. `generator-create` Steps 1–2 in `.agents/skills/generator-create/SKILL.md`: decide reuse or new and record why.
 
 ## 2. Size the spec to the issue
