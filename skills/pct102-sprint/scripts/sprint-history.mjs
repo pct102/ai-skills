@@ -8,7 +8,11 @@ import { pathToFileURL } from 'node:url'
 
 const isAgent = (body) => /automated agent|<!-- dsh-superagent:/i.test(body)
 const head = (body) => body.split('\n').filter((l) => l.trim()).slice(0, 4).join('\n')
-const mentions = (body) => [...body.matchAll(/(?:^|\s)@([a-z\d](?:[a-z\d-]*[a-z\d])?)/gi)].map((m) => m[1].toLowerCase())
+// CSS at-rules quoted in a comment are not people.
+const mentions = (body) => [...body.matchAll(/(?:^|\s)@(?!(?:media|keyframes|import|apply|tailwind|layer)(?![\w-]))([a-z\d](?:[a-z\d-]*[a-z\d])?)/gi)].map((m) => m[1].toLowerCase())
+
+// A verdict is a first line that opens with QA or the verdict itself; a Dev note that only cites a FAIL is not one.
+const isFail = (line) => /^[\s#*>]*(?:(?:Kết quả )?QA\b.*)?(?<!không )(?:\bFAIL\b|CHƯA ĐẠT|KHÔNG ĐẠT)/.test(line)
 
 export function signals(comments, owner) {
   let blocked = 0, fails = 0, ownerMentions = 0
@@ -19,7 +23,7 @@ export function signals(comments, owner) {
     const top = head(body).replace(/This is by an automated agent, not a human\./g, '')
     if (isAgent(c.body)) {
       if (/^[\s#*>]*(BLOCKED\b|Bị chặn)/im.test(top)) blocked++
-      if (/\bFAIL\b|CHƯA ĐẠT|KHÔNG ĐẠT/.test(top.split('\n').slice(0, 2).join('\n'))) fails++
+      if (isFail(top.split('\n').find((l) => l.trim() && !l.startsWith('<!--')) ?? '')) fails++
       continue
     }
     const role = body.match(/Dev:\s*@([\w-]+).*?QA:\s*@([\w-]+)/i)
